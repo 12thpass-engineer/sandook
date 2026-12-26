@@ -22,17 +22,17 @@ const APPLIES_TO = { everyone: 1, group: 2, user: 3 };
 
 /** The parts of Immich's background work and settings the admin can reach. */
 const QUEUES = ['thumbnailGeneration', 'videoConversion', 'metadataExtraction', 'library', 'smartSearch', 'faceDetection', 'facialRecognition'];
-const SETTINGS = ['ffmpeg', 'image', 'nightlyTasks', 'job'];
+const SETTINGS = ['transcode', 'accel'];
 
 /** Bulk work the admin can let run by itself. New uploads never wait for it. */
 const SCHEDULED = {
-  'folders-check': { queue: 'library', isForced: false },
-  'thumbnails-missing': { queue: 'thumbnailGeneration', isForced: false },
-  'videos-missing': { queue: 'videoConversion', isForced: false },
-  'details-missing': { queue: 'metadataExtraction', isForced: false },
-  'thumbnails-all': { queue: 'thumbnailGeneration', isForced: true },
-  'videos-all': { queue: 'videoConversion', isForced: true },
+  'folders-check': 'library',
+  'thumbnails-missing': 'thumbnailGeneration',
+  'videos-missing': 'videoConversion',
+  'details-missing': 'metadataExtraction',
 };
+/** Redoing everything could once run by itself. It is no longer shown, so it must not go on unseen. */
+const NO_LONGER_SCHEDULED = ['thumbnails-all', 'videos-all'];
 const FIRST_SCHEDULES = [['folders-check', 'daily', '03:00'], ['thumbnails-missing', 'daily', '03:15'], ['videos-missing', 'daily', '03:30'], ['details-missing', 'weekly-0', '03:45']];
 const LOOK_AT_SCHEDULES_MS = 20_000;
 
@@ -168,6 +168,7 @@ export class Bridge {
 
   async start(port) {
     await this.#nextcloud.query(TABLES);
+    await this.#nextcloud.query(`UPDATE sandook_schedules SET repeat = 'off' WHERE id = ANY($1::text[])`, [NO_LONGER_SCHEDULED]);
     await this.#immich.query(IMMICH_TRIGGERS);
     const options = { connection: this.#queueAddress, prefix: 'immich_bull', defaultJobOptions: { attempts: 1, removeOnComplete: true, removeOnFail: true } };
     this.#queue = new this.#modules.bullmq.Queue('library', options);
@@ -801,7 +802,7 @@ export class Bridge {
       const due = getLastDue(repeat, at);
       if (SCHEDULED[id] && due && due > since) {
         await this.#nextcloud.query('UPDATE sandook_schedules SET since = now() WHERE id = $1', [id]);
-        await this.#callAsAdmin('PUT', `/jobs/${SCHEDULED[id].queue}`, { command: 'start', force: SCHEDULED[id].isForced }).catch((error) => {
+        await this.#callAsAdmin('PUT', `/jobs/${SCHEDULED[id]}`, { command: 'start', force: false }).catch((error) => {
           // Immich refuses when the same work is still going on.
           this.#log(`bridge: ${id} did not start: ${error.message}`);
         });
@@ -819,7 +820,7 @@ export class Bridge {
         const [queues, config] = await Promise.all([this.#callAsAdmin('GET', '/queues'), this.#callAsAdmin('GET', '/system-config')]);
         return {
           queues: QUEUES.map((name) => queues.find((other) => other.name === name)).filter(Boolean),
-          settings: Object.fromEntries(SETTINGS.map((name) => [name, config[name]])),
+          settings: { ffmpeg: Object.fromEntries(SETTINGS.map((name) => [name, config.ffmpeg[name]])) },
           isSearchByWordsReady: config.machineLearning.enabled,
         };
       }
@@ -850,14 +851,11 @@ export class Bridge {
       }
       case 'save': {
         const config = await this.#callAsAdmin('GET', '/system-config');
-        for (const name of SETTINGS) {
-          for (const [key, value] of Object.entries(settings?.[name] ?? {})) {
-            const isGroup = typeof value === 'object' && value !== null;
-            if (!Object.hasOwn(config[name], key) || (isGroup && Object.keys(value).some((inner) => !Object.hasOwn(config[name][key], inner)))) {
-              return undefined;
-            }
-            config[name][key] = isGroup ? { ...config[name][key], ...value } : value;
+        for (const [key, value] of Object.entries(settings?.ffmpeg ?? {})) {
+          if (!SETTINGS.includes(key)) {
+            return undefined;
           }
+          config.ffmpeg[key] = value;
         }
         await this.#callAsAdmin('PUT', '/system-config', config);
         return {};

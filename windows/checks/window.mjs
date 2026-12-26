@@ -172,19 +172,9 @@ await page.getByRole('button', { name: 'Continue' }).click();
 await page.getByText('The vault password needs at least 8 characters.').waitFor();
 await checkLayout(page, 'Encryption');
 await page.getByRole('checkbox', { name: 'Encrypt with a vault' }).uncheck();
-await page.getByRole('button', { name: 'Continue' }).click();
-
-await page.getByRole('slider', { name: 'Processor' }).fill('40');
-await page.getByRole('slider', { name: 'Memory' }).fill('45');
-await checkLayout(page, 'Performance step');
-await page.getByRole('button', { name: 'Continue' }).click();
 
 const getKeepRunning = () => page.getByRole('checkbox', { name: 'Keep running when I close the window' });
 const getStartWithWindows = () => page.getByRole('checkbox', { name: 'Start Sandook when I sign in to Windows' });
-assert.deepEqual([await getKeepRunning().isChecked(), await getStartWithWindows().isChecked()], [false, false], 'off unless chosen');
-await page.getByText('it can use the processor, memory and graphics card').waitFor();
-await getKeepRunning().check();
-await getStartWithWindows().check();
 ok('every step of the setup works');
 if (isSetupOnly) {
   closeWindow();
@@ -195,8 +185,8 @@ if (isSetupOnly) {
 await page.getByRole('button', { name: 'Start Sandook' }).click();
 await heading(page, 'Create the admin account');
 await checkLayout(page, 'Your account');
+await page.getByText('Sandook keeps running in the background').waitFor();
 await page.getByLabel('Name to sign in with').fill('admin');
-await page.getByLabel('Email, optional').fill('admin@example.com');
 await page.getByLabel('Password, at least 10 characters').fill(password);
 await page.getByLabel('Password again').fill(password);
 await page.getByRole('button', { name: 'Create account' }).click();
@@ -221,8 +211,16 @@ assert.ok(isComplete(programs));
 for (const { name, priority } of programs) {
   assert.equal(priority, 'BelowNormal', name);
 }
-assert.match(await getLimits(), /processor 40%, memory \d+ MB/);
-ok('Windows is given the chosen limits, and every part of Sandook runs at a lower priority');
+assert.match(await getLimits(), /processor \d+%, memory \d+ MB/);
+ok('Windows is given limits, and every part of Sandook runs at a lower priority');
+
+// what setup chose by itself, and starting with Windows
+await page.getByRole('button', { name: 'Settings', exact: true }).click();
+await page.getByText('it can use the processor, memory and graphics card').waitFor();
+assert.deepEqual([await getKeepRunning().isChecked(), await getStartWithWindows().isChecked()], [true, false], 'it stays by the clock, and starts with Windows only if chosen');
+await getStartWithWindows().check();
+await until('the startup entry', () => startupEntry() !== '');
+await checkLayout(page, 'Settings');
 
 // the folder from setup
 await page.getByRole('button', { name: 'Connected folders' }).click();
@@ -318,7 +316,7 @@ assert.equal(powershell('@(Get-Process Sandook).Count'), '1', 'opening it twice 
 ok('it keeps running in the tray, and opening it again brings the window back');
 
 // locked after the window was closed
-for (const name of ['Connected folders', 'Storage', 'Performance', 'Faces and word search', 'Background', 'Fix problems', 'Security']) {
+for (const name of ['Connected folders', 'Storage', 'Settings', 'Fix problems', 'Security']) {
   await page.getByRole('navigation').getByRole('button', { name, exact: true }).click();
   await page.getByText('Settings are locked').waitFor();
 }
@@ -335,7 +333,7 @@ await checkLayout(page, 'Security');
 ok('settings are locked again once the window has been closed');
 
 // faces and word search, without the download
-await page.getByRole('button', { name: 'Faces and word search' }).click();
+await page.getByRole('button', { name: 'Settings', exact: true }).click();
 await page.getByRole('button', { name: 'Download and turn on' }).waitFor();
 await checkLayout(page, 'Faces and word search');
 
@@ -352,7 +350,7 @@ await until('Sandook after the restart', ping);
 ok('problems can be looked at, and Sandook restarts from the window');
 
 // changing the limits later
-await page.getByRole('button', { name: 'Performance' }).click();
+await page.getByRole('button', { name: 'Settings', exact: true }).click();
 await page.getByRole('slider', { name: 'Processor' }).fill('60');
 await page.getByRole('button', { name: 'Save and restart Sandook' }).click();
 await until('the restart', async () => {
@@ -368,7 +366,7 @@ await until('the new limit', async () => (await getLimit().getAttribute('aria-va
 await checkLayout(page, 'Storage');
 ok('the storage limit can be changed while Sandook runs');
 
-await page.getByRole('button', { name: 'Background' }).click();
+await page.getByRole('button', { name: 'Settings', exact: true }).click();
 await getStartWithWindows().uncheck();
 await until('the startup entry to go', () => startupEntry() === '');
 await getKeepRunning().uncheck();

@@ -434,10 +434,10 @@ const storagePage = ({ signal }) => {
   ];
 };
 
-const performancePage = ({ store }) => {
+const performanceSection = ({ store }) => {
   const { element, report } = createReport();
   if (!store.assessment) {
-    return [h('h1', {}, 'Performance'), h('p', { class: 'intro' }, 'Sandook is still checking this PC. Come back in a moment.')];
+    return [h('h2', {}, 'Performance'), h('p', {}, 'Sandook is still checking this PC. Come back in a moment.')];
   }
   const resources = { ...store.status.resources };
   const save = actionButton({ label: 'Save and restart Sandook', busy: 'Restarting', kind: 'primary', disabled: true, report }, async () => {
@@ -446,8 +446,8 @@ const performancePage = ({ store }) => {
     await call('restart');
   });
   return [
-    h('h1', {}, 'Performance'),
-    h('p', { class: 'intro' }, 'More makes Sandook faster. Less leaves more for your other programs.'),
+    h('h2', {}, 'Performance'),
+    h('p', {}, 'More makes Sandook faster. Less leaves more for your other programs.'),
     performanceChoices(store.assessment, resources, () => {
       save.disabled = false;
     }),
@@ -457,7 +457,7 @@ const performancePage = ({ store }) => {
 };
 
 /** People and things in photos. Off until the admin wants it, as it needs a large download. */
-const recognitionPage = ({ signal }) => {
+const recognitionSection = ({ signal }) => {
   const content = h('div', { class: 'stack' });
   const { element, report } = createReport();
   let shown;
@@ -477,7 +477,7 @@ const recognitionPage = ({ signal }) => {
     shown = next;
     if (next === 'fetching') {
       content.replaceChildren(
-        h('h2', {}, 'Downloading'),
+        h('h3', {}, 'Downloading'),
         h('div', { class: 'usage-bar' }, filled),
         amount,
         h('p', {}, 'You can go on using Sandook. When the download is finished, Sandook restarts, which takes about a minute.'),
@@ -507,14 +507,14 @@ const recognitionPage = ({ signal }) => {
   on('recognition', show, signal);
   call('getRecognition').then(show, (error) => report(error.message));
   return [
-    h('h1', {}, 'Faces and word search'),
-    h('p', { class: 'intro' }, 'Sandook can show the people in your photos, and find photos by words such as "birthday cake" or "लाल साइकिल". This happens on this PC. No photo is sent anywhere.'),
+    h('h2', {}, 'Faces and word search'),
+    h('p', {}, 'Sandook can show the people in your photos, and find photos by words such as "birthday cake" or "लाल साइकिल". This happens on this PC. No photo is sent anywhere.'),
     content,
     element,
   ];
 };
 
-const backgroundPage = () => {
+const backgroundSection = () => {
   const content = h('div');
   const { element, report } = createReport();
   call('getBackground').then(
@@ -528,12 +528,17 @@ const backgroundPage = () => {
     (error) => report(error.message),
   );
   return [
-    h('h1', {}, 'Background'),
-    h('p', { class: 'intro' }, 'Phones and other computers can only connect while Sandook is running. Without the first option, closing the window stops it.'),
+    h('h2', {}, 'Background'),
+    h('p', {}, 'Phones and other computers can only connect while Sandook is running. Without the first option, closing the window stops it.'),
     content,
     element,
   ];
 };
+
+const settingsPage = (context) => [
+  h('h1', {}, 'Settings'),
+  h('div', { class: 'sections' }, [backgroundSection, recognitionSection, performanceSection].map((render) => h('section', {}, render(context)))),
+];
 
 const createCheck = ({ name, status, value, note }) =>
   h('tr', {}, h('th', { scope: 'row' }, icon(status), name), h('td', {}, value, note && status !== 'good' && h('span', { class: `note ${status}` }, note)));
@@ -602,9 +607,7 @@ export const PAGES = [
   { name: 'Home', icon: 'home', render: homePage },
   { name: 'Connected folders', icon: 'folder', isPrivate: true, render: foldersPage },
   { name: 'Storage', icon: 'drive', isPrivate: true, render: storagePage },
-  { name: 'Performance', icon: 'speed', isPrivate: true, render: performancePage },
-  { name: 'Faces and word search', icon: 'people', isPrivate: true, render: recognitionPage },
-  { name: 'Background', icon: 'background', isPrivate: true, render: backgroundPage },
+  { name: 'Settings', icon: 'speed', isPrivate: true, render: settingsPage },
   { name: 'Security', icon: 'lock', isPrivate: true, render: securityPage },
   { name: 'Fix problems', icon: 'repair', isPrivate: true, render: problemsPage },
 ];

@@ -121,7 +121,7 @@
     page.append(
       shown.length > 0
         ? makeCovers(shown.map(({ id, name }) => ({ href: `#person-${id}`, picture: `${photos}/people/${id}/thumbnail`, name: name || 'Add a name', isRound: true })))
-        : h('p', { class: 'empty' }, 'No people yet. Someone appears here once they are in at least three photos. The admin can turn this on in the Sandook window, under Faces and word search.'),
+        : h('p', { class: 'empty' }, 'No people yet. Someone appears here once they are in at least three photos. The admin can turn this on in the Sandook window, under Settings.'),
     );
   };
 

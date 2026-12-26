@@ -20,10 +20,7 @@
   ];
   const ADMIN = [
     ['tasks', 'Background tasks', 'tasks'],
-    ['set-videos', 'Videos', 'film'],
-    ['set-thumbnails', 'Thumbnails', 'picture'],
-    ['schedules', 'Schedules', 'moon'],
-    ['types', 'File types', 'file'],
+    ['settings', 'Settings', 'film'],
   ];
   const PARENTS = { person: 'people', album: 'albums' };
 

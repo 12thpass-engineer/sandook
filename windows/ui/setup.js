@@ -1,6 +1,6 @@
-// The first run: seven steps from checking this PC to creating the admin account.
+// The first run: five steps from checking this PC to creating the admin account.
 import { call, on } from './bridge.js';
-import { backgroundChoices, getSuggestedResources, performanceChoices } from './choices.js';
+import { getSuggestedResources } from './choices.js';
 import {
   actionButton,
   checkbox,
@@ -217,20 +217,10 @@ const storageStep = ({ choices, setNext, onOpen }) => {
   ];
 };
 
-const performanceStep = ({ store, choices }) => [
-  h('h1', {}, 'How much of this PC can Sandook use?'),
-  h('p', { class: 'intro' }, 'More makes Sandook faster. Less leaves more for your other programs.'),
-  performanceChoices(store.assessment, choices.resources),
-];
-
-const backgroundStep = ({ choices }) => [
-  h('h1', {}, 'Keep Sandook running in the background?'),
-  h('p', { class: 'intro' }, 'Phones and other computers can only connect while Sandook is running. Without the first option, closing the window stops it.'),
-  backgroundChoices(choices.background),
-];
-
 const saveSetup = async ({ choices }) => {
-  await call('setBackground', choices.background);
+  await prepareVault({ choices });
+  // Phones can only connect while Sandook runs, so it stays by the clock when the window is closed.
+  await call('setBackground', { ...choices.background, keepInTray: true });
   const { recoveryKey } = await call('completeSetup', {
     encryption: getEncryption(choices.vault),
     mediaLocation: choices.location.path,
@@ -273,7 +263,6 @@ const accountStep = ({ store, onDone, signal }) => {
     'form',
     { class: 'stack form' },
     field('Name to sign in with', { name: 'name', autocomplete: 'off', pattern: '[a-zA-Z0-9_.@\\-]+', title: 'Letters without accents, digits, and _ . @ -' }),
-    h('label', { class: 'field' }, h('span', {}, 'Email, optional'), h('input', { name: 'email', type: 'email', autocomplete: 'off' })),
     field('Password, at least 10 characters', { name: 'password', type: 'password', minlength: '10', autocomplete: 'new-password' }),
     field('Password again', { name: 'repeated', type: 'password', minlength: '10', autocomplete: 'new-password' }),
     checkbox({ label: 'Lock settings', note: 'This window then asks for this sign-in before it shows or changes settings and folders.', checked: true }, (value) => {
@@ -308,6 +297,7 @@ const accountStep = ({ store, onDone, signal }) => {
     h('h1', {}, 'Create the admin account'),
     h('p', { class: 'intro' }, 'Sign in with it here, in your browser and on your phone. Only the admin can connect folders and add other people.'),
     form,
+    h('p', { class: 'note' }, 'Sandook keeps running in the background so phones can connect. You can change this in Settings.'),
   ];
 };
 
@@ -315,9 +305,7 @@ const STEPS = [
   { name: 'This PC', render: computerStep },
   { name: 'Your folders', render: foldersStep },
   { name: 'Storage', render: storageStep },
-  { name: 'Encryption', render: vaultStep, next: 'Continue', onNext: prepareVault, busy: 'Checking' },
-  { name: 'Performance', render: performanceStep },
-  { name: 'Background', render: backgroundStep, next: 'Start Sandook', onNext: saveSetup },
+  { name: 'Encryption', render: vaultStep, next: 'Start Sandook', onNext: saveSetup },
   { name: 'Your account', render: accountStep, isLast: true },
 ];
 
@@ -331,7 +319,7 @@ export const showSetup = async ({ store, onDone, onOpen }) => {
     const step = STEPS[index];
     const { element, report } = createReport();
     const label = step.next ?? 'Continue';
-    const next = actionButton({ label, busy: step.onNext && (step.busy ?? 'Starting'), kind: 'primary', report }, async () => {
+    const next = actionButton({ label, busy: step.onNext && 'Starting', kind: 'primary', report }, async () => {
       await step.onNext?.({ choices });
       goTo(index + 1);
     });

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { HARDWARE, createClient, createReport, openPhotos, people, startEngine, startSandook, until } from './setup.mjs';
+import { HARDWARE, createClient, createReport, loadModules, openPhotos, people, startEngine, startSandook, until } from './setup.mjs';
 
 const [moment, ...folders] = process.argv.slice(2);
 const [app, work, samples] = folders.map((folder) => path.resolve(folder));
@@ -33,8 +33,10 @@ if (moment === 'before') {
     await asha.ocs('POST', `/apps/spreed/api/v1/chat/${room.token}`, { message: 'Written before the update' });
     await (await openPhotos(ben)).setTimeline(await ben.getId('/Goa'), true);
     const admin = await nextcloud.me.openBrowser();
-    const saved = await admin.ask('POST', '/apps/sandook/admin', { action: 'schedule', schedule: { id: 'videos-all', repeat: 'weekly-6', at: '04:30' } });
-    assert.equal(saved.status, 200);
+    const save = (id) => admin.ask('POST', '/apps/sandook/admin', { action: 'schedule', schedule: { id, repeat: 'weekly-6', at: '04:30' } });
+    assert.equal((await save('details-missing')).status, 200);
+    // Older versions could redo every video by schedule. Newer ones refuse.
+    assert.ok([200, 403].includes((await save('videos-all')).status));
     await writeFile(notes, JSON.stringify({ photo: photo.id, album: album.id, room: room.token, link: link.url }));
   });
 } else {
@@ -72,7 +74,14 @@ if (moment === 'before') {
     assert.ok(messages.some(({ message }) => message === 'Written before the update'));
     const admin = await createClient(url, { name: 'admin', password: 'Correct-Horse-42-Battery' }).openBrowser();
     const { schedules } = await (await admin.ask('POST', '/apps/sandook/admin', { action: 'schedules' })).json();
-    assert.equal(schedules.find(({ id }) => id === 'videos-all').repeat, 'weekly-6');
+    const kept = schedules.find(({ id }) => id === 'details-missing');
+    assert.deepEqual([kept.repeat, kept.at], ['weekly-6', '04:30']);
+    // Redoing everything is no longer listed, so the database says whether it was turned off.
+    const { nextcloud } = await engine.call('check', {});
+    const pool = new (await loadModules(app)).pg.Pool(nextcloud.database);
+    const { rows } = await pool.query(`SELECT repeat FROM sandook_schedules WHERE id = 'videos-all'`);
+    await pool.end();
+    assert.ok(rows.every(({ repeat }) => repeat === 'off'), 'redoing every video no longer runs by itself');
   });
 
   await step('new photos are still prepared', async () => {

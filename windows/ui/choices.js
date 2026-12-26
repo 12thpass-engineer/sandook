@@ -1,4 +1,4 @@
-// The choices that appear both during setup and later in the settings.
+// The choices about this PC in the settings, and what setup chooses by itself.
 import { checkbox, count, h, radios, slider } from './parts.js';
 
 const NO_GRAPHICS = 'none';
@@ -78,7 +78,7 @@ export const getSuggestedResources = ({ limits, suggestedGraphics }) => ({
   graphics: suggestedGraphics,
 });
 
-/** Running in the background. Both are off until the user turns them on. */
+/** Running in the background. Setup keeps Sandook running when the window is closed; starting with Windows is off. */
 export const backgroundChoices = (background, onChange = () => {}) =>
   h(
     'div',

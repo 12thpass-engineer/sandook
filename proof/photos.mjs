@@ -506,11 +506,20 @@ await step('new photos don\'t wait for bulk work', async () => {
   assert.deepEqual(getLastDue('monthly', '03:00', at(26, '04:00')), at('01', '03:00'));
   assert.equal(getLastDue('off', '03:00', at(26, '04:00')), undefined);
 
+  assert.equal((await boss.ask('POST', '/apps/sandook/admin', { action: 'schedule', schedule: { id: 'thumbnails-all', repeat: 'daily', at: '03:00' } })).status, 403, 'redoing everything can\'t be scheduled');
+  // Nothing is missing now, so the queue is paused: the job that looks for missing ones then stays where it can be seen.
+  const getQueued = async () => {
+    const { waiting, paused = 0 } = await getWaiting();
+    return waiting + paused;
+  };
+  await askAdmin({ action: 'pause', queue: 'thumbnailGeneration' });
+  assert.equal(await getQueued(), 0);
   const soon = new Date(Date.now() + 60_000);
-  await askAdmin({ action: 'schedule', schedule: { id: 'thumbnails-all', repeat: 'daily', at: `${String(soon.getHours()).padStart(2, '0')}:${String(soon.getMinutes()).padStart(2, '0')}` } });
-  await until('the scheduled work to start by itself', async () => (await getWaiting()).waiting > 50, 100);
-  await askAdmin({ action: 'schedule', schedule: { id: 'thumbnails-all', repeat: 'off', at: '03:00' } });
-  await until('it to finish', async () => (await getWaiting()).waiting === 0, 180);
+  await askAdmin({ action: 'schedule', schedule: { id: 'thumbnails-missing', repeat: 'daily', at: `${String(soon.getHours()).padStart(2, '0')}:${String(soon.getMinutes()).padStart(2, '0')}` } });
+  await until('the scheduled work to start by itself', async () => (await getQueued()) > 0, 100);
+  await askAdmin({ action: 'schedule', schedule: { id: 'thumbnails-missing', repeat: 'daily', at: '03:15' } });
+  await askAdmin({ action: 'resume', queue: 'thumbnailGeneration' });
+  await until('it to finish', async () => (await getQueued()) === 0, 180);
 });
 
 await step('memories hold what is in the timeline, also from shared folders', async () => {
@@ -631,8 +640,6 @@ await step('the admin controls the background tasks in a browser', async () => {
     await picture('tasks');
     const job = page.locator('.job', { hasText: 'Make thumbnails' });
     await job.locator('text="Pause"').or(job.locator('text="Only missing"')).first().waitFor();
-    await job.locator('[aria-label^="More at once"]').click();
-    await page.waitForFunction(() => document.querySelector('.job .limit strong').textContent === '4');
     await page.click('text="Pause everything"');
     await page.waitForSelector('text="Resume everything"');
     await asha.upload('/while paused.jpg', makePicture('while paused'));
@@ -640,25 +647,24 @@ await step('the admin controls the background tasks in a browser', async () => {
     assert.equal(await ashaPhotos.find('while paused.jpg'), undefined, 'nothing is done while paused');
     await page.click('text="Resume everything"');
     await ready(ashaPhotos, 'while paused.jpg');
-    await go('set-thumbnails', '.settings select');
-    await picture('thumbnails');
-    await page.locator('.settings label', { has: page.locator('strong', { hasText: /^Large picture$/ }) }).locator('select').selectOption('1080');
-    await page.waitForSelector('.sandook-message');
-    await go('schedules', '.schedules .line');
-    await picture('schedules');
-    const line = page.locator('.line[data-id="videos-all"]');
-    assert.equal(await line.locator('input').isVisible(), false, 'redoing everything is off at first');
+    await go('settings', '.types input');
+    await picture('settings');
+    assert.equal(await page.locator('.types input').count(), 5);
+    const boss = await nextcloud.me.openBrowser();
+    const line = page.locator('.settings .line');
     await line.locator('select').selectOption('weekly-6');
     await line.locator('input').fill('04:30');
     await line.locator('input').dispatchEvent('change');
     await page.waitForSelector('.sandook-message');
-    await go('types', '.settings input');
-    await picture('file-types');
-    assert.equal(await page.locator('.settings input').count(), 5);
-    await go('set-videos', '.settings select');
-    await picture('videos');
-    await go('schedules', '.schedules .line');
-    assert.deepEqual([await page.inputValue('.line[data-id="videos-all"] select'), await page.inputValue('.line[data-id="videos-all"] input')], ['weekly-6', '04:30'], 'it was saved');
+    const upkeep = ['folders-check', 'thumbnails-missing', 'videos-missing', 'details-missing'];
+    await until('every part of the upkeep to follow the one choice', async () => {
+      const { schedules } = await (await boss.ask('POST', '/apps/sandook/admin', { action: 'schedules' })).json();
+      const saved = upkeep.map((id) => schedules.find((other) => other.id === id));
+      return saved.map(({ repeat, at }) => `${repeat} ${at}`).join() === 'weekly-6 04:30,weekly-6 04:45,weekly-6 05:00,weekly-6 05:15';
+    });
+    await go('tasks', '.job');
+    await go('settings', '.types input');
+    assert.deepEqual([await line.locator('select').inputValue(), await line.locator('input').inputValue()], ['weekly-6', '04:30'], 'it was saved');
     assert.deepEqual(problems, []);
   } finally {
     await browser.close();
