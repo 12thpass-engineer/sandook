@@ -25,7 +25,7 @@ jobs:
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - name: Create
         run: |
-          flutter create -q --platforms=android --org app.sandook --project-name sandook "$RUNNER_TEMP/new"
+          flutter create --platforms=android --org app.sandook --project-name sandook "$RUNNER_TEMP/new"
           cp phone/pubspec.yaml "$RUNNER_TEMP/new/pubspec.yaml"
           cd "$RUNNER_TEMP/new" && flutter pub get && rm -rf android/.gradle
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
