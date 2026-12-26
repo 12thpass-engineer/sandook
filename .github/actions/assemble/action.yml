@@ -17,12 +17,14 @@ runs:
         path: parts/photos.tar
         key: photos-${{ env.IMMICH_ARTIFACT }}-1
         fail-on-cache-miss: true
-    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: parts/server.tar
-        key: server-${{ env.IMMICH_COMMIT }}-${{ hashFiles('immich/**') }}
-        enableCrossOsArchive: true
-        fail-on-cache-miss: true
+    # a copy saved by the Linux container can't be read on Windows, so this one comes from the run itself
+    - name: Get our copy of Immich's server
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY --name server --dir parts
+        if (-not (Test-Path parts\server.tar)) { throw 'the server is missing' }
     - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: parts/window.tar
