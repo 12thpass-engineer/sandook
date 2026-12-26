@@ -107,9 +107,16 @@ const scan = async () => {
   const { accessToken } = await (await fetch(`${immich.connection.url}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(immich.connection.admin) })).json();
   const headers = { authorization: `Bearer ${accessToken}` };
   const libraries = await (await fetch(`${immich.connection.url}/api/libraries`, { headers })).json();
-  for (const { id, refreshedAt } of libraries) {
+  for (const { id, refreshedAt, name, importPaths, assetCount } of libraries) {
+    note(`checking ${name}: ${importPaths.join()} with ${assetCount} photos`);
     await fetch(`${immich.connection.url}/api/libraries/${id}/scan`, { method: 'POST', headers });
-    await until('the scan', async () => (await (await fetch(`${immich.connection.url}/api/libraries/${id}`, { headers })).json()).refreshedAt !== refreshedAt);
+    await until('the scan', async () => (await (await fetch(`${immich.connection.url}/api/libraries/${id}`, { headers })).json()).refreshedAt !== refreshedAt).catch(async (error) => {
+      const pool = new modules.pg.Pool(immich.connection.database);
+      const { rows } = await pool.query('SELECT (SELECT count(*) FROM asset) AS count, "originalPath" AS path, "libraryId" AS library FROM asset ORDER BY random() LIMIT 8');
+      note(JSON.stringify(rows));
+      await pool.end();
+      throw error;
+    });
   }
 };
 

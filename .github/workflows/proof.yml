@@ -56,6 +56,29 @@ jobs:
           find app -name '*.php' -print0 | xargs -0 -n1 php -l
           find app bridge proof -name '*.js' -o -name '*.mjs' | while read -r file; do node --check "$file" || exit 1; done
 
+  walk:
+    name: Folder walker
+    needs: [immich, code]
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: parts/immich.zip
+          key: immich-${{ env.IMMICH_ARTIFACT }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: Walk through folders
+        run: |
+          Expand-Archive parts\immich.zip parts\immich
+          $setup = (Get-ChildItem parts\immich -Recurse -Filter *.exe | Select-Object -First 1).FullName
+          Start-Process $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait
+          $app = "$env:LOCALAPPDATA\Programs\Immich"
+          & "$app\node\node.exe" proof/walk.mjs $app
+
   photos:
     name: Photos
     needs: [immich, code]
