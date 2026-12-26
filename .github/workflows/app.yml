@@ -373,3 +373,60 @@ jobs:
           name: window-screens
           path: ${{ runner.temp }}\work\screens
           if-no-files-found: ignore
+
+  large:
+    name: Large library
+    needs: [code, base, photo-parts, recognition, server, window]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/assemble
+      - name: Measure it
+        timeout-minutes: 35
+        run: node proof/large.mjs "$env:RUNNER_TEMP\Sandook" "$env:RUNNER_TEMP\work" "$env:RUNNER_TEMP\samples"
+      - name: Show logs
+        if: failure()
+        run: windows\checks\logs.ps1
+
+  update:
+    name: Update from the version before
+    needs: desktop
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      # the last version that was given to someone; its installer is kept until 25 January 2027
+      BEFORE: '51917465516'
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - name: Install the old version and use it
+        timeout-minutes: 18
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          gh run download $env:BEFORE --repo $env:GITHUB_REPOSITORY --name Sandook-Setup --dir old
+          gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY --name Sandook-Setup --dir new
+          $install = Start-Process old\Sandook-Setup.exe '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "the old installer ended with $($install.ExitCode)" }
+          $app = "$env:LOCALAPPDATA\Programs\Sandook"
+          proof\samples.ps1 -App $app -Out "$env:RUNNER_TEMP\samples"
+          node proof/update.mjs before $app "$env:RUNNER_TEMP\work" "$env:RUNNER_TEMP\samples"
+      - name: Install the new version over it
+        timeout-minutes: 18
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $install = Start-Process new\Sandook-Setup.exe '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "the new installer ended with $($install.ExitCode)" }
+          $app = "$env:LOCALAPPDATA\Programs\Sandook"
+          "now version $((Get-Item "$app\Sandook.exe").VersionInfo.ProductVersion)"
+          node proof/update.mjs after $app "$env:RUNNER_TEMP\work" "$env:RUNNER_TEMP\samples"
+      - name: Show logs
+        if: failure()
+        run: windows\checks\logs.ps1

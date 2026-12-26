@@ -136,11 +136,11 @@ export const planResources = ({ cpus, memoryMb }) => {
   const databaseMb = share(0.125, 128, 2048);
   // Each worker answers one request at a time and usually needs about 100 MB, but much more for a large photo.
   // Half of the memory is for photos and videos.
-  const workers = Math.max(4, Math.min(cpus * 3, Math.floor((memoryMb / 2 - databaseMb) / 200), 16));
+  const workers = Math.max(4, Math.min(cpus * 2, Math.floor((memoryMb / 2 - databaseMb) / 200), 10));
   return {
     workers,
     // Six people at most, each with the chat open in a few places. A waiting chat takes about 60 MB.
-    chatWorkers: Math.max(8, Math.min(20, Math.floor(memoryMb / 512))),
+    chatWorkers: Math.max(6, Math.min(12, Math.floor(memoryMb / 800))),
     workerMemoryMb: 512,
     recognitionThreads: Math.max(1, Math.floor(cpus / 2)),
     queueMb: share(0.03, 64, 256),

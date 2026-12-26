@@ -27,6 +27,8 @@ const defaults = {
   dataFolder: null,
   // The version whose included apps have been turned on.
   preparedVersion: null,
+  // The number Windows gave the drive of each connected folder, which stays the same when its letter changes.
+  folderDrives: {},
   // The account that owns the connected folders.
   adminId: null,
   lastBackupAt: 0,

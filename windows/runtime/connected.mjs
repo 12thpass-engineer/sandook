@@ -1,7 +1,7 @@
 // The folders of this PC that the admin connected. Nextcloud shows them from where they are, through its own
 // "External storage" app, so they can be shared like any other folder.
 import { existsSync } from 'node:fs';
-import { rm, writeFile } from 'node:fs/promises';
+import { rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { analyseFolder } from './folders.mjs';
 import { toForwardSlashes } from './php.mjs';
@@ -12,6 +12,18 @@ const IS_FILE = `types.mimetype <> 'httpd/unix-directory'`;
 const HAS_PREVIEW = `(types.mimetype LIKE 'image/%' OR types.mimetype LIKE 'video/%')`;
 
 const toWindowsPath = (value) => path.normalize(value);
+
+/** The number of a drive, or nothing for a folder on the network and for a drive that is not there. */
+const getDriveNumber = async (folder) => {
+  const { root } = path.parse(folder);
+  if (!/^[a-z]:\\$/i.test(root)) {
+    return undefined;
+  }
+  return stat(root).then(
+    ({ dev }) => String(dev),
+    () => undefined,
+  );
+};
 
 export class ConnectedFolders {
   #services;
@@ -71,6 +83,35 @@ export class ConnectedFolders {
     return folder;
   }
 
+  /** Finds folders whose drive got another letter, as Windows does with external drives. */
+  async findMoved() {
+    const folderDrives = { ...this.#settings.values.folderDrives };
+    for (const { id, path: stored } of await this.#list()) {
+      const folder = toWindowsPath(stored);
+      const known = folderDrives[id];
+      const number = existsSync(folder) ? await getDriveNumber(folder) : undefined;
+      if (known && number !== known) {
+        const { root } = path.parse(folder);
+        const found = [];
+        for (let letter = 'A'.codePointAt(0); letter <= 'Z'.codePointAt(0); letter++) {
+          const candidate = path.join(`${String.fromCodePoint(letter)}:\\`, path.relative(root, folder));
+          if (candidate !== folder && (await getDriveNumber(candidate)) === known && existsSync(candidate)) {
+            found.push(candidate);
+          }
+        }
+        if (found.length === 1) {
+          console.error('A connected folder is on another drive letter now. Its shares and albums are kept.');
+          await this.#services.moveFolder({ id, before: folder, after: found[0] });
+          continue;
+        }
+      }
+      if (number) {
+        folderDrives[id] = number;
+      }
+    }
+    await this.#settings.update({ folderDrives });
+  }
+
   /** A name nothing else in the admin's files has, as a connected folder would hide it. */
   async #findName(folder) {
     const base = (path.basename(folder) || `Drive ${folder.slice(0, 1)}`).trim();
@@ -107,6 +148,10 @@ export class ConnectedFolders {
     const added = (await this.#list()).find((other) => other.name === `/${name}`);
     if (!added || added.readOnly !== readOnly) {
       throw new Error(`Sandook did not add ${folder}.`);
+    }
+    const number = await getDriveNumber(path.resolve(folder));
+    if (number) {
+      await this.#settings.update({ folderDrives: { ...this.#settings.values.folderDrives, [added.id]: number } });
     }
     this.read(added.id);
     return added.id;

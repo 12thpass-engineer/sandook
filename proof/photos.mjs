@@ -1,6 +1,7 @@
 // Uses Sandook for photos and files, with made-up people and pictures.
 // Usage: node photos.mjs <app> <work folder> <folder with samples> <folder with playwright-core>
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -697,6 +698,33 @@ await step('the originals are untouched', async () => {
   for (const [key, times] of seen) {
     note(`${times}x ${key}`);
   }
+});
+
+await step('a connected folder is found again when its drive has another letter', async () => {
+  const drive = path.join(work, 'Drive');
+  await mkdir(path.join(drive, 'Trips'), { recursive: true });
+  await writeFile(path.join(drive, 'Trips', 'mountain.jpg'), makePicture('mountain'));
+  const setLetter = (...args) => execFileSync('subst', args);
+  setLetter('X:', drive);
+  await nextcloud.engine.call('addFolder', { path: 'X:\\Trips', readOnly: true, isForEveryone: true });
+  await until('it to appear', async () => (await ben.list('/')).includes('Trips'));
+  const folder = await ben.getId('/Trips');
+  await benPhotos.setTimeline(folder, true);
+  const { result: photo } = await ready(benPhotos, 'mountain.jpg');
+  const mine = await benPhotos.json('POST', '/albums', { albumName: 'Mountains', assetIds: [photo.id] });
+  await nextcloud.engine.call('stop');
+  setLetter('X:', '/D');
+  setLetter('Y:', drive);
+  await nextcloud.engine.call('start');
+  assert.ok((await nextcloud.engine.call('getFolders')).some((other) => other.path === 'Y:\\Trips'), 'it is known at its new place');
+  benPhotos = await openPhotos(ben);
+  assert.equal(await ben.getId('/Trips'), folder, 'Nextcloud sees the same folder');
+  assert.equal(hash(await ben.download('/Trips/mountain.jpg')), hash(makePicture('mountain')));
+  await until('the photo at its new place', async () => (await benPhotos.json('GET', `/assets/${photo.id}`)).originalPath.startsWith('Y:/'));
+  assert.equal(await benPhotos.canSee(photo.id), true);
+  assert.equal((await benPhotos.json('GET', `/albums/${mine.id}`)).assetCount, 1, 'it is still in the album');
+  assert.ok((await benPhotos.getTimeline()).includes(photo.id), 'the timeline choice is kept');
+  assert.equal(hash(Buffer.from(await (await benPhotos.call('GET', `/assets/${photo.id}/original`)).arrayBuffer())), hash(makePicture('mountain')));
 });
 
 await step('everything is still there after a restart', async () => {

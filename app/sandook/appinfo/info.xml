@@ -4,7 +4,7 @@
 	<name>Photos timeline</name>
 	<summary>All your photos and videos by date, whichever folder they are in</summary>
 	<description>Part of Sandook. Shows the photos and videos in Nextcloud's folders on one timeline, prepared by Immich.</description>
-	<version>0.1.0</version>
+	<version>0.2.0</version>
 	<licence>agpl</licence>
 	<author>Sandook</author>
 	<namespace>Sandook</namespace>

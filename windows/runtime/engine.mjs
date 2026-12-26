@@ -461,6 +461,7 @@ const start = async ({ isRepairWanted = false } = {}) => {
       await services.php.occ('theming:config', 'logo', logo).catch((error) => console.error(`The logo was not set: ${error.message}`));
       await settings.update({ preparedVersion: bundle.release });
     },
+    findMovedFolders: () => connected.findMoved(),
     onInstalled: (installed) => settings.update({ installedVersion: bundle.release, ...installed }),
   });
   if (services.isReady) {

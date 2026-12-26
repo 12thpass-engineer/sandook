@@ -8,9 +8,9 @@
 [Setup]
 AppId={{6D2C1F0B-93B7-4E0C-8C55-5A7E3B1D94F2}
 AppName=Sandook
-AppVersion=0.1.0
+AppVersion=0.2.0
 AppVerName=Sandook
-VersionInfoVersion=0.1.0.0
+VersionInfoVersion=0.2.0.0
 AppPublisherURL=https://github.com/12thpassengineer/sandook
 DefaultDirName={autopf}\Sandook
 DisableProgramGroupPage=yes

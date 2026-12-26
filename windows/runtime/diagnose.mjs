@@ -136,7 +136,7 @@ export const diagnose = async ({ services, connected, settings, bundle, port, st
       const folders = await connected.getAll();
       const gone = folders.filter((folder) => !existsSync(folder.path));
       if (gone.length > 0) {
-        warn('Connected folders', `${gone.length} of ${folders.length} can't be reached`, 'Connect the drive they are on.');
+        warn('Connected folders', `${gone.length} of ${folders.length} can't be reached`, 'Connect the drive they are on, then restart Sandook.');
       } else {
         good('Connected folders', folders.length === 0 ? 'None' : `All ${folders.length} can be reached`);
       }

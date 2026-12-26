@@ -15,7 +15,7 @@ export const people = {
 };
 const forward = (value) => value.replaceAll('\\', '/');
 
-const startEngine = (app, data) => {
+export const startEngine = (app, data) => {
   const child = spawn(path.join(app, 'node', 'node.exe'), [path.join(app, 'runtime', 'engine.mjs'), '--data', data], {
     stdio: ['pipe', 'pipe', 'inherit'],
     env: { ...process.env, SANDOOK_CHECKS: '1' },
@@ -219,7 +219,7 @@ export const openPhotos = async (client) => {
   };
 };
 
-const HARDWARE = {
+export const HARDWARE = {
   windows: { name: 'Windows', build: 26_100, is64Bit: true, isArm: false },
   processor: { name: 'Processor', cores: 4, threads: 4, hasSse42: true },
   memory: { installedMb: 16_384, usableMb: 16_200 },

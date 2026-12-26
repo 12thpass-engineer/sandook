@@ -250,6 +250,8 @@ export class Services {
     }
     signal.throwIfAborted();
     await this.#config.onInstalled({ dataFolder: this.#folders.data });
+    // Before anyone can use the website, as Nextcloud remembers places while it runs.
+    await this.#config.findMovedFolders().catch((error) => console.error(`Looking for moved folders: ${error.message}`));
     await this.#prepare();
     await this.#startWeb(signal);
   }
@@ -571,6 +573,18 @@ export class Services {
   /** The rows of a question to Nextcloud's database. */
   async query(sql, values) {
     return JSON.parse(await this.#psql(DATABASE, `SELECT COALESCE(json_agg(answer), '[]') FROM (${sql}) AS answer`, values));
+  }
+
+  /** A connected folder is still the same one, at another place. */
+  async moveFolder({ id, before, after }) {
+    await this.#psql(
+      DATABASE,
+      `BEGIN;
+      UPDATE oc_external_config SET value = :'folder' WHERE mount_id = :'id'::bigint AND key = 'datadir';
+      UPDATE oc_storages SET id = :'after' WHERE id = :'before' AND NOT EXISTS (SELECT 1 FROM oc_storages WHERE id = :'after');
+      COMMIT;`,
+      { id, folder: toForwardSlashes(after), before: getStorageId(before), after: getStorageId(after) },
+    );
   }
 
   /** Nextcloud knows its own storage by its full path, so a new drive letter would otherwise look like another storage. */
