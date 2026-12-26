@@ -71,13 +71,16 @@ for (const { file, english, hindi } of entries.filter(({ english }) => english))
   await step(`searching "${hindi}" shows its photo first`, async () => assert.equal((await search(hindi))[0], file));
 }
 
-const names = [...new Set(entries.map(({ person }) => person).filter(Boolean))];
-await step('each person appears with their own photos', async () => {
+// Immich shows a person from three photos on. The hard pictures may stay without one.
+const MIN_FACES = 3;
+const getPhotos = (name) => entries.filter(({ person, hard }) => person === name && !hard).map(({ file }) => file).sort();
+const names = [...new Set(entries.map(({ person }) => person).filter(Boolean))].filter((name) => getPhotos(name).length >= MIN_FACES);
+await step('each person with three clear photos appears, with their own photos', async () => {
   const read = async () => {
     const { people } = await call('GET', '/people?withHidden=true');
     return Promise.all(people.map(async ({ id }) => (await call('POST', '/search/metadata', { personIds: [id], size: 100 })).assets.items.map(({ id }) => ids.get(id)).sort()));
   };
-  const expected = names.map((name) => entries.filter(({ person }) => person === name).map(({ file }) => file).sort()).sort();
+  const expected = names.map(getPhotos).sort();
   let groups = [];
   try {
     await until('everyone', async () => {

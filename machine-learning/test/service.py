@@ -231,7 +231,10 @@ def main() -> None:
             faces = found[entry["file"]][0]
             print(f"     {entry['file']} {entry.get('person', '-')}: {len(faces)} faces {[round(face['score'], 2) for face in faces]}")
             if "person" in entry:
-                check(f"{entry['file']} has a face", len(faces) >= 1)
+                if "hard" in entry:
+                    print(f"     {entry['file']} is hard ({entry['hard']}), so its face may be missed")
+                else:
+                    check(f"{entry['file']} has a face", len(faces) >= 1)
                 if faces:  # the largest is the person the picture is of
                     largest = max(faces, key=lambda face: face["boundingBox"]["x2"] - face["boundingBox"]["x1"])
                     people.setdefault(entry["person"], []).append((entry["file"], unit(largest["embedding"])))

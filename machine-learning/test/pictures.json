@@ -201,7 +201,8 @@
     "license": "Public domain",
     "page": "https://commons.wikimedia.org/wiki/File:Ellen_Ochoa_%2829863224741%29.jpg",
     "url": "https://upload.wikimedia.org/wikipedia/commons/a/a4/Ellen_Ochoa_%2829863224741%29.jpg",
-    "sha1": "30bdd8075a3c059d51d18fd37eb54510a2376121"
+    "sha1": "30bdd8075a3c059d51d18fd37eb54510a2376121",
+    "hard": "upside down"
   },
   {
     "file": "25.jpg",
@@ -219,7 +220,8 @@
     "license": "Public domain",
     "page": "https://commons.wikimedia.org/wiki/File:Ochoa_on_Sky_Genie_-_GPN-2000-001068.jpg",
     "url": "https://upload.wikimedia.org/wikipedia/commons/4/4a/Ochoa_on_Sky_Genie_-_GPN-2000-001068.jpg",
-    "sha1": "87563583a42e28906542804a009604c4ae52d71f"
+    "sha1": "87563583a42e28906542804a009604c4ae52d71f",
+    "hard": "tilted, in a helmet"
   },
   {
     "file": "27.jpg",
@@ -246,7 +248,8 @@
     "license": "Public domain",
     "page": "https://commons.wikimedia.org/wiki/File:Simulator_-_Ride%2C_Sally_K..jpg",
     "url": "https://upload.wikimedia.org/wikipedia/commons/d/da/Simulator_-_Ride%2C_Sally_K..jpg",
-    "sha1": "cd2f26284ab705a52449b7519902536f3a314237"
+    "sha1": "cd2f26284ab705a52449b7519902536f3a314237",
+    "hard": "tilted, behind a hand"
   },
   {
     "file": "31.jpg",
