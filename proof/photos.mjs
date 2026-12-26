@@ -291,12 +291,23 @@ await step('folders can be renamed and deleted again and again while their photo
   await nextcloud.occ('files:scan', 'asha');
   const times = [];
   let name = 'Busy';
+  const home = path.join(nextcloud.home, 'data', 'asha', 'files');
+  const countBoth = async () => {
+    const onDisk = await readdir(path.join(home, name)).catch((error) => error.code);
+    const listed = await asha.list(`/${name}`).catch((error) => error.message);
+    const pool = new modules.pg.Pool(nextcloud.connection.database);
+    const { rows } = await pool.query(`SELECT count(*)::int AS known, count(*) FILTER (WHERE parent = (SELECT fileid FROM oc_filecache AS folder WHERE folder.path = $1 AND folder.storage = cache.storage))::int AS inside FROM oc_filecache AS cache WHERE path LIKE $2`, [`files/${name}`, `files/${name}/%`]);
+    await pool.end();
+    return `${name}: ${onDisk.length} files on the disk, ${listed.length} listed, ${rows[0].known} known, ${rows[0].inside} of them inside it. First listed: ${String(listed).slice(0, 80)}`;
+  };
+  note(await countBoth());
   for (let count = 0; count < 6; count++) {
     await sleep(700);
     const startedAt = Date.now();
     await asha.move(`/${name}`, `/Busy ${count}`);
     times.push(Date.now() - startedAt);
     name = `Busy ${count}`;
+    note(await countBoth());
   }
   note(`renaming a folder in use took ${times.join(', ')} ms`);
   assert.deepEqual((await asha.list('/')).filter((other) => other.startsWith('Busy')), [name], 'no half copies');
