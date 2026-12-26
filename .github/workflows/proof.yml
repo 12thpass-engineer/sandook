@@ -89,7 +89,7 @@ jobs:
         run: |
           Get-ChildItem "$env:RUNNER_TEMP\work" -Recurse -Include server.log, php.log, web.log -ErrorAction SilentlyContinue | ForEach-Object {
             "===== $($_.FullName)"
-            Get-Content $_ -Tail 80
+            Get-Content $_ | Where-Object { $_ -notmatch 'RouterExplorer|RoutesResolver' } | Select-Object -Last 60
           }
       - name: Keep the picture of the page
         if: ${{ !cancelled() }}
