@@ -20,6 +20,7 @@ const MAX_LOG_BYTES = 10 * 1024 ** 2;
 const MAX_RESTARTS = 3;
 const RESTART_WINDOW_MS = 10 * 60_000;
 const KEPT_BACKUPS = 7;
+const LONGEST_SAVE_MS = 30_000;
 const DATABASE = 'nextcloud';
 const PHOTO_DATABASE = 'immich';
 /** What Windows, or a program on it, could start. Nextcloud refuses these names before anything is sent. */
@@ -433,9 +434,11 @@ export class Services {
     // Unfinished work of these stays in the job queue for the next start.
     await Promise.all([this.#endTree(workers), this.#endTree(chatWorkers), this.#endTree(photoServer)]);
     if (jobs && jobs.child.exitCode === null) {
-      // On a very busy PC a message can get lost, so it is asked again.
-      for (let attempt = 0; attempt < 6 && jobs.child.exitCode === null; attempt++) {
-        await this.#askQueue(jobs.port, 'SHUTDOWN SAVE');
+      // On a very busy PC a message can get lost, so it is asked again. If its folder is gone, for example because the
+      // vault closed, it can't save anything and would only refuse.
+      const deadline = Date.now() + LONGEST_SAVE_MS;
+      while (existsSync(this.#folders.jobs) && jobs.child.exitCode === null && Date.now() < deadline) {
+        void this.#askQueue(jobs.port, 'SHUTDOWN SAVE');
         await Promise.race([jobs.exited, sleep(5000, undefined, { ref: false })]);
       }
       jobs.child.kill();
