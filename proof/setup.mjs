@@ -297,7 +297,8 @@ export const startNextcloud = async ({ app, work, folders = [], extraApps = [] }
   await php.occ('theming:config', 'primary_color', '#12473f');
   await php.occ('theming:config', 'background_color', '#12473f');
   await php.occ('theming:config', 'background', 'backgroundColor');
-  await php.occ('theming:config', 'logo', forward(path.resolve(import.meta.dirname, '..', 'build', 'logo.svg')));  const { url } = await engine.call('load');
+  // Nextcloud only takes a path that starts with a slash, which Windows reads as a place on the drive of the app.
+  await php.occ('theming:config', 'logo', forward(path.join(app, 'nextcloud', 'apps', 'sandook', 'img', 'logo.svg')).slice(2));  const { url } = await engine.call('load');
   const me = createClient(url, admin);
   for (const { name, password } of Object.values(people)) {
     await me.ocs('POST', '/cloud/users', { userid: name, password, displayName: name[0].toUpperCase() + name.slice(1) });
