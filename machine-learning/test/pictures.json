@@ -249,15 +249,6 @@
     "sha1": "cd2f26284ab705a52449b7519902536f3a314237"
   },
   {
-    "file": "30.jpg",
-    "person": "Sally Ride",
-    "isNew": true,
-    "license": "Public domain",
-    "page": "https://commons.wikimedia.org/wiki/File:S83-32571.jpg",
-    "url": "https://upload.wikimedia.org/wikipedia/commons/4/47/S83-32571.jpg",
-    "sha1": "0d828ab9825d0960b91df67ce548ca15b6aeed3b"
-  },
-  {
     "file": "31.jpg",
     "person": "John Glenn",
     "isNew": true,
