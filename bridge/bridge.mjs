@@ -68,6 +68,7 @@ const TABLES = `
   );
   CREATE INDEX IF NOT EXISTS sandook_files_open ON sandook_files (next_try) WHERE NOT is_settled;
   CREATE TABLE IF NOT EXISTS sandook_people (uid text PRIMARY KEY, immich_id uuid NOT NULL, password text NOT NULL);
+  ALTER TABLE sandook_people ADD COLUMN IF NOT EXISTS name text;
   CREATE TABLE IF NOT EXISTS sandook_libraries (storage bigint PRIMARY KEY, library_id uuid NOT NULL, root text NOT NULL, inside text NOT NULL, uid text);
   CREATE TABLE IF NOT EXISTS sandook_choices (fileid bigint, uid text, is_shown boolean NOT NULL, PRIMARY KEY (fileid, uid));
   CREATE TABLE IF NOT EXISTS sandook_schedules (id text PRIMARY KEY, repeat text NOT NULL, at text NOT NULL, since timestamptz NOT NULL DEFAULT now());
@@ -267,7 +268,16 @@ export class Bridge {
       const password = randomBytes(24).toString('hex');
       const email = `${createHash('sha256').update(uid).digest('hex').slice(0, 32)}@people.example.com`;
       const { id } = await this.#callAsAdmin('POST', '/admin/users', { email, name: displayname || uid, password, shouldChangePassword: false });
-      await this.#nextcloud.query('INSERT INTO sandook_people VALUES ($1, $2, $3)', [uid, id, password]);
+      await this.#nextcloud.query('INSERT INTO sandook_people VALUES ($1, $2, $3, $4)', [uid, id, password, displayname || uid]);
+    }
+    // Nextcloud adds the name a moment after the account, and people can change it.
+    const { rows: renamed } = await this.#nextcloud.query(`
+      SELECT people.uid, people.immich_id AS id, COALESCE(NULLIF(oc_users.displayname, ''), people.uid) AS name
+      FROM sandook_people AS people INNER JOIN oc_users ON oc_users.uid = people.uid
+      WHERE people.name IS DISTINCT FROM COALESCE(NULLIF(oc_users.displayname, ''), people.uid)`);
+    for (const { uid, id, name } of renamed) {
+      await this.#callAsAdmin('PUT', `/admin/users/${id}`, { name });
+      await this.#nextcloud.query('UPDATE sandook_people SET name = $2 WHERE uid = $1', [uid, name]);
     }
     const blocked = await this.#getBlockedPeople();
     if (blocked.length > 0) {

@@ -257,7 +257,7 @@ const checkWebsite = async () => {
     assert.equal(await website.locator('[role=dialog]:visible').count(), 0, 'nothing covers the page after the first sign-in');
     await takePicture(website, 'website files');
     await website.goto(`${base}/apps/sandook/`);
-    await website.locator('#sandook .head, #sandook h1').first().waitFor();
+    await website.locator('#sandook .empty, #sandook .photo').first().waitFor();
     await takePicture(website, 'website timeline');
     for (const name of ['Albums', 'Folders', 'Background tasks']) {
       await website.locator('#sandook nav').getByRole('link', { name, exact: true }).click();
