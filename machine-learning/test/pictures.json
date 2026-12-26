@@ -1,0 +1,152 @@
+[
+  {
+    "file": "01.jpg",
+    "english": "a dog",
+    "hindi": "एक कुत्ता",
+    "license": "CC0",
+    "page": "https://commons.wikimedia.org/wiki/File:Border-collie-dog-1365525954Aa6.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/2/26/Border-collie-dog-1365525954Aa6.jpg",
+    "sha1": "574fb1c45cb41836a95f0268229306eee261c8b4"
+  },
+  {
+    "file": "02.jpg",
+    "english": "a cat sleeping",
+    "hindi": "सोती हुई बिल्ली",
+    "license": "Public domain",
+    "page": "https://commons.wikimedia.org/wiki/File:Cat_Sleeping.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/a/ab/Cat_Sleeping.jpg",
+    "sha1": "04c7b691828f6aefe246ff53f01d9b79367dcfde"
+  },
+  {
+    "file": "03.jpg",
+    "english": "a red bicycle",
+    "hindi": "लाल साइकिल",
+    "license": "CC0",
+    "page": "https://commons.wikimedia.org/wiki/File:Red_Firefighter_Bicycle_in_Prague_A.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/7/72/Red_Firefighter_Bicycle_in_Prague_A.jpg",
+    "sha1": "0ab267791eb0e93ee7f49b598fd7063f2295539a"
+  },
+  {
+    "file": "04.jpg",
+    "english": "a birthday cake",
+    "hindi": "जन्मदिन का केक",
+    "license": "CC0",
+    "page": "https://commons.wikimedia.org/wiki/File:Birthday_cake_for_Dr._Morris_F._Collen.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/1/15/Birthday_cake_for_Dr._Morris_F._Collen.jpg",
+    "sha1": "a494d05dfa2dcbe8f484d7e567c17b74399c6860"
+  },
+  {
+    "file": "05.jpg",
+    "english": "a field of sunflowers",
+    "hindi": "सूरजमुखी का खेत",
+    "license": "CC0",
+    "page": "https://commons.wikimedia.org/wiki/File:Sunflower_Fields.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/b/b2/Sunflower_Fields.jpg",
+    "sha1": "5a4261124c86c7ac5b9ccf736432300dc1bb8084"
+  },
+  {
+    "file": "06.jpg",
+    "english": "a train engine",
+    "hindi": "रेलगाड़ी का इंजन",
+    "license": "CC0",
+    "page": "https://commons.wikimedia.org/wiki/File:WAG_12b_locomotive_of_Indian_Railways.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/b/b0/WAG_12b_locomotive_of_Indian_Railways.jpg",
+    "sha1": "ca6446544de8f05aa665fe2797cccd07f66c601b"
+  },
+  {
+    "file": "07.jpg",
+    "person": "Mae Jemison",
+    "license": "Public domain",
+    "page": "https://commons.wikimedia.org/wiki/File:Mae_Jemison_-_Official_portrait_of_1987_astronaut_candidate.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/0/04/Mae_Jemison_-_Official_portrait_of_1987_astronaut_candidate.jpg",
+    "sha1": "f6fa8ca2db4dddfe83b72cb7f0b82f3afc393a47"
+  },
+  {
+    "file": "08.jpg",
+    "person": "Mae Jemison",
+    "license": "No restrictions",
+    "page": "https://commons.wikimedia.org/wiki/File:Dr._Mae_C._Jemison%2C_First_African-American_Woman_in_Space_-_Flickr_-_NASA_on_The_Commons.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/1/17/Dr._Mae_C._Jemison%2C_First_African-American_Woman_in_Space_-_Flickr_-_NASA_on_The_Commons.jpg",
+    "sha1": "5efbf665e0c1fc65c085087d838126e3cc8ef53f"
+  },
+  {
+    "file": "09.jpg",
+    "person": "Mae Jemison",
+    "license": "Public domain",
+    "page": "https://commons.wikimedia.org/wiki/File:Mae_Jemison_floating_in_space_during_STS-47.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/8/85/Mae_Jemison_floating_in_space_during_STS-47.jpg",
+    "sha1": "33a4610e2fe0bbed05f69a6054ddd06e63ebbe12"
+  },
+  {
+    "file": "10.jpg",
+    "person": "Kalpana Chawla",
+    "license": "Public domain",
+    "page": "https://commons.wikimedia.org/wiki/File:Kalpana_Chawla%2C_official_portrait.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/7/79/Kalpana_Chawla%2C_official_portrait.jpg",
+    "sha1": "2dcccba58624f860eb6bad905eec24d502d6329f"
+  },
+  {
+    "file": "11.jpg",
+    "person": "Kalpana Chawla",
+    "license": "Public domain",
+    "page": "https://commons.wikimedia.org/wiki/File:Kalpana_Chawla%2C_NASA_photo_portrait_in_orange_suit.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/9/9c/Kalpana_Chawla%2C_NASA_photo_portrait_in_orange_suit.jpg",
+    "sha1": "07eed3034412ccb904e900fe4d0ca7a96400b3f6"
+  },
+  {
+    "file": "12.jpg",
+    "person": "Kalpana Chawla",
+    "license": "Public domain",
+    "page": "https://commons.wikimedia.org/wiki/File:STS-107_Mission_Specialist_Kalpana_Chawla.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/4/4e/STS-107_Mission_Specialist_Kalpana_Chawla.jpg",
+    "sha1": "593d1c8ec47b17d35ac1fb7e0d9e9760d2ac32aa"
+  },
+  {
+    "file": "13.jpg",
+    "person": "Neil Armstrong",
+    "license": "Public domain",
+    "page": "https://commons.wikimedia.org/wiki/File:Astronaut_Neil_A._Armstrong_%281964%29.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/a/ae/Astronaut_Neil_A._Armstrong_%281964%29.jpg",
+    "sha1": "f01d4e975ab41d410df605df57829ba612153dd0"
+  },
+  {
+    "file": "14.jpg",
+    "person": "Neil Armstrong",
+    "license": "Public domain",
+    "page": "https://commons.wikimedia.org/wiki/File:Neil_Armstrong_pose.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/0/0d/Neil_Armstrong_pose.jpg",
+    "sha1": "e75ad508ea394877b0a815109e7696db20de0d01"
+  },
+  {
+    "file": "15.jpg",
+    "person": "Neil Armstrong",
+    "license": "Public domain",
+    "page": "https://commons.wikimedia.org/wiki/File:Neil_Armstrong_1958_portrait.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/e/eb/Neil_Armstrong_1958_portrait.jpg",
+    "sha1": "83325f5eb7f7231846518add2c2bf43e2f019b5a"
+  },
+  {
+    "file": "16.jpg",
+    "person": "Guion Bluford",
+    "license": "Public domain",
+    "page": "https://commons.wikimedia.org/wiki/File:Guion_Bluford_-_1978.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/b/b3/Guion_Bluford_-_1978.jpg",
+    "sha1": "4dc8f167928eb23ad93db41553dd4334480e3fcb"
+  },
+  {
+    "file": "17.jpg",
+    "person": "Guion Bluford",
+    "license": "Public domain",
+    "page": "https://commons.wikimedia.org/wiki/File:Guion_Bluford_%28S92-48766%29.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/2/2f/Guion_Bluford_%28S92-48766%29.jpg",
+    "sha1": "4b3ee39ad838cccee4e861e377091a26abf58b2d"
+  },
+  {
+    "file": "18.jpg",
+    "person": "Guion Bluford",
+    "license": "Public domain",
+    "page": "https://commons.wikimedia.org/wiki/File:Bluford_visits_Cleveland.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/9/99/Bluford_visits_Cleveland.jpg",
+    "sha1": "168f3fd3179ce8976f702ad85714958f2ac8c49d"
+  }
+]
