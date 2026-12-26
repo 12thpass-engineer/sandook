@@ -22,7 +22,7 @@ const APPLIES_TO = { everyone: 1, group: 2, user: 3 };
 
 /** The parts of Immich's background work and settings the admin can reach. */
 const QUEUES = ['thumbnailGeneration', 'videoConversion', 'metadataExtraction', 'library', 'smartSearch', 'faceDetection', 'facialRecognition'];
-const SETTINGS = ['transcode', 'accel'];
+const SETTINGS = ['transcode'];
 
 /** Bulk work the admin can let run by itself. New uploads never wait for it. */
 const SCHEDULED = {
@@ -170,6 +170,8 @@ export class Bridge {
     await this.#nextcloud.query(TABLES);
     await this.#nextcloud.query(`UPDATE sandook_schedules SET repeat = 'off' WHERE id = ANY($1::text[])`, [NO_LONGER_SCHEDULED]);
     await this.#immich.query(IMMICH_TRIGGERS);
+    // The graphics card is chosen in the window only. One chosen here in an older version would win over it unseen.
+    await this.#immich.query("UPDATE system_metadata SET value = value #- '{ffmpeg,accel}' WHERE key = 'system-config'");
     const options = { connection: this.#queueAddress, prefix: 'immich_bull', defaultJobOptions: { attempts: 1, removeOnComplete: true, removeOnFail: true } };
     this.#queue = new this.#modules.bullmq.Queue('library', options);
     this.#background = new this.#modules.bullmq.Queue('backgroundTask', options);

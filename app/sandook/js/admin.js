@@ -94,7 +94,6 @@
 
   const VIDEO_FIELDS = [
     { key: 'transcode', name: 'Which videos to convert', about: 'Converted videos take extra space. The original file always stays as it is.', options: [['Only those that may not play', 'required'], ['Every video', 'all'], ['None', 'disabled']] },
-    { key: 'accel', name: 'Graphics card', about: 'Converts faster and leaves the processor free. If it fails, the processor is used.', options: [['Not used', 'disabled'], ['NVIDIA', 'nvenc'], ['Intel', 'qsv'], ['AMD', 'amf']] },
   ];
 
   const videoSettings = (now) =>
