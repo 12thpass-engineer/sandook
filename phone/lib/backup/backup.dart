@@ -104,8 +104,15 @@ Future<BackupResult> runBackup({
       result.left = waiting.length - i;
       break;
     }
+    File? file;
     try {
-      final file = await item.open();
+      file = await item.open();
+    } on Exception {
+      // One file the phone can't hand over must not hold back all the others.
+      result.failed++;
+      continue;
+    }
+    try {
       if (file == null) continue;
       final folder = folderFor(phone, item.taken);
       if (!folders.contains(folder)) {

@@ -29,8 +29,11 @@ class Services {
   Directory? get pictures => cache == null ? null : Directory('${cache!.path}/pictures');
 
   Future<void> forget() async {
-    final kept = pictures;
-    if (kept != null && await kept.exists()) await kept.delete(recursive: true);
+    if (cache == null) return;
+    for (final name in ['pictures', 'videos', 'files', 'shared']) {
+      final kept = Directory('${cache!.path}/$name');
+      if (await kept.exists()) await kept.delete(recursive: true);
+    }
   }
 }
 

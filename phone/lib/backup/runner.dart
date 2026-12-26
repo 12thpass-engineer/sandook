@@ -61,7 +61,9 @@ class PhoneBackup implements BackupControl {
 
   @override
   Future<List<Album>?> albums() async {
-    final permission = await PhotoManager.requestPermissionExtend();
+    // Without the media location, Android hands over photos with the place taken out.
+    final permission = await PhotoManager.requestPermissionExtend(
+        requestOption: const PermissionRequestOption(androidPermission: AndroidPermission(type: RequestType.common, mediaLocation: true)));
     if (!permission.hasAccess) return null;
     final paths = await PhotoManager.getAssetPathList(type: RequestType.common, hasAll: false);
     return [for (final path in paths) Album(path.id, path.name, await path.assetCountAsync)];
@@ -186,6 +188,8 @@ Future<void> backUp({Duration budget = const Duration(minutes: 8)}) async {
     );
     summary = result.summary;
     if (result.problem == null) left = result.left;
+    // Only the app's own copies, which some Android versions make to hand a file over.
+    await PhotoManager.clearFileCache();
   } on Exception {
     summary = 'The server could not be reached. Backup will try again at home.';
   } finally {

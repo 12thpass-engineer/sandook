@@ -74,6 +74,12 @@ void main() {
     expect(server.files['$month/v.mp4']!.time, when.millisecondsSinceEpoch ~/ 1000);
   });
 
+  test('a file the phone can’t open does not hold back the others', () async {
+    final broken = BackupItem(id: 'x', name: 'x.jpg', taken: when, modified: when, open: () async => throw const FormatException('broken'));
+    final result = await run([broken, await item('1', 'a.jpg', 'x')]);
+    expect([result.sent, result.failed, result.problem], [1, 1, null]);
+  });
+
   test('an unreachable server ends the run and records nothing', () async {
     final photo = await item('1', 'a.jpg', 'x');
     await server.stop();

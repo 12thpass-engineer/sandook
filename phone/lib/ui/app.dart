@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../api/account.dart';
 import '../backup/runner.dart';
@@ -60,6 +61,21 @@ class _SandookAppState extends State<SandookApp> {
       debugShowCheckedModeBanner: false,
       theme: sandookTheme(Brightness.light),
       darkTheme: sandookTheme(Brightness.dark),
+      // The bars at the top and bottom of the phone take the page's colour, with icons that can be read on it.
+      builder: (context, child) {
+        final theme = Theme.of(context);
+        final icons = theme.brightness == Brightness.dark ? Brightness.light : Brightness.dark;
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness: icons,
+            statusBarBrightness: theme.brightness,
+            systemNavigationBarColor: theme.scaffoldBackgroundColor,
+            systemNavigationBarIconBrightness: icons,
+          ),
+          child: child!,
+        );
+      },
       home: services == null ? ConnectScreen(onSignedIn: _signedIn) : HomeScreen(services: services, onSignOut: _signOut),
     );
   }
