@@ -462,8 +462,24 @@ await step('new photos don\'t wait for bulk work', async () => {
   const getWaiting = async () => (await askAdmin({ action: 'read' })).queues.find(({ name }) => name === 'thumbnailGeneration').statistics;
   await askAdmin({ action: 'start', queue: 'thumbnailGeneration', isForced: true });
   await until('the bulk work', async () => (await getWaiting()).waiting > 150);
+  const startedAt = Date.now();
   await asha.upload('/urgent.jpg', makePicture('urgent'));
-  const { ms } = await ready(ashaPhotos, 'urgent.jpg');
+  const stages = [`uploaded ${Date.now() - startedAt}`];
+  const pool = new modules.pg.Pool(immich.connection.database);
+  const passed = new Set();
+  const { ms } = await until('the new photo', async () => {
+    const { rows } = await pool.query(`SELECT asset.id, asset.thumbhash IS NOT NULL AS "hasThumbnail", status."metadataExtractedAt" IS NOT NULL AS "hasDetails" FROM asset LEFT JOIN asset_job_status AS status ON status."assetId" = asset.id WHERE asset."originalFileName" = 'urgent.jpg'`);
+    for (const [name, isPassed] of [['known', rows.length > 0], ['details', rows[0]?.hasDetails], ['thumbnail', rows[0]?.hasThumbnail]]) {
+      if (isPassed && !passed.has(name)) {
+        passed.add(name);
+        const { queues } = await askAdmin({ action: 'read' });
+        stages.push(`${name} ${Date.now() - startedAt} (${queues.map(({ name: queue, statistics }) => `${queue} ${statistics.active}+${statistics.waiting}`).join(', ')})`);
+      }
+    }
+    return passed.has('thumbnail');
+  });
+  await pool.end();
+  note(`stages in ms: ${stages.join(' | ')}`);
   const { waiting } = await getWaiting();
   note(`a new photo was ready after ${(ms / 1000).toFixed(1)} s, with ${waiting} others still waiting`);
   assert.ok(waiting > 50, `${waiting} waiting`);

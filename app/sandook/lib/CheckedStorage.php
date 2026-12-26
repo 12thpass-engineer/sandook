@@ -10,6 +10,7 @@ use OC\Files\Storage\Wrapper\Wrapper;
 use OCP\Constants;
 use OCP\Files\ForbiddenException;
 use OCP\Files\Storage\IStorage;
+use Sabre\DAV\Exception\Forbidden;
 
 /** Keeps out files of kinds that are not allowed. Ones that are already in a connected folder can't be opened or shared. */
 class CheckedStorage extends Wrapper {
@@ -27,9 +28,18 @@ class CheckedStorage extends Wrapper {
 		return str_starts_with($path, $this->inside) && !$this->types->isAllowed($path) && !$this->getWrapperStorage()->is_dir($path);
 	}
 
+	private const REFUSAL = 'This kind of file is not allowed here. You can add photos, videos, music and documents.';
+
 	private function check(string $path): void {
 		if ($this->isRefused($path)) {
-			throw new ForbiddenException('This kind of file is not allowed here. You can add photos, videos, music and documents.', false);
+			throw new ForbiddenException(self::REFUSAL, false);
+		}
+	}
+
+	/** Nextcloud only passes on the reason for a refused move when it comes as this kind of error. */
+	private function checkMove(string $path): void {
+		if ($this->isRefused($path)) {
+			throw class_exists(Forbidden::class) ? new Forbidden(self::REFUSAL) : new ForbiddenException(self::REFUSAL, false);
 		}
 	}
 
@@ -66,28 +76,28 @@ class CheckedStorage extends Wrapper {
 
 	public function rename(string $source, string $target): bool {
 		if (!$this->is_dir($source)) {
-			$this->check($target);
+			$this->checkMove($target);
 		}
 		return parent::rename($source, $target);
 	}
 
 	public function copy(string $source, string $target): bool {
 		if (!$this->is_dir($source)) {
-			$this->check($target);
+			$this->checkMove($target);
 		}
 		return parent::copy($source, $target);
 	}
 
 	public function copyFromStorage(IStorage $sourceStorage, string $sourceInternalPath, string $targetInternalPath): bool {
 		if (!$sourceStorage->is_dir($sourceInternalPath)) {
-			$this->check($targetInternalPath);
+			$this->checkMove($targetInternalPath);
 		}
 		return parent::copyFromStorage($sourceStorage, $sourceInternalPath, $targetInternalPath);
 	}
 
 	public function moveFromStorage(IStorage $sourceStorage, string $sourceInternalPath, string $targetInternalPath): bool {
 		if (!$sourceStorage->is_dir($sourceInternalPath)) {
-			$this->check($targetInternalPath);
+			$this->checkMove($targetInternalPath);
 		}
 		return parent::moveFromStorage($sourceStorage, $sourceInternalPath, $targetInternalPath);
 	}
