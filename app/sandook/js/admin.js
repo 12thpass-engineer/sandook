@@ -135,7 +135,6 @@
       about: 'Work that runs once a day. If the PC was off, it runs soon after the next start.',
       fields: [
         { path: ['nightlyTasks', 'startTime'], name: 'Start at', about: 'Choose a time when the PC is on', type: 'time' },
-        { path: ['nightlyTasks', 'missingThumbnails'], name: 'Make missing thumbnails', about: 'Tries photos again that have none' },
         { path: ['nightlyTasks', 'clusterNewFaces'], name: 'Group new faces', about: 'Adds new faces to the right person' },
         { path: ['nightlyTasks', 'databaseCleanup'], name: 'Clean up the database', about: 'Removes old entries that are no longer used' },
       ],

@@ -435,10 +435,25 @@ await step('only photos, videos, documents and music can be uploaded and shared'
 
   const boss = await nextcloud.me.openBrowser();
   const setPacked = async (isOn) => assert.equal((await boss.ask('PUT', '/apps/sandook/file-types/archives', { isOn })).status, 200);
+  const download = async (person, folder) => {
+    const answer = await person.dav('GET', folder, { headers: { accept: 'application/zip' }, isAnyStatus: true });
+    return { status: answer.status, content: Buffer.from(await answer.arrayBuffer()).toString('latin1') };
+  };
+  const whole = await download(nextcloud.me, '/Old photos');
+  assert.equal(whole.status, 200);
+  assert.ok(whole.content.includes('wedding.jpg') && !whole.content.includes('old program.exe'), 'a folder can be downloaded, without the program');
+
   await setPacked(true);
   await asha.upload('/packed.zip', 'content');
+  await asha.dav('MKCOL', '/Mixed');
+  await asha.upload('/Mixed/inside.zip', 'content');
+  await asha.upload('/Mixed/inside.txt', 'content');
   await setPacked(false);
-  assert.notEqual((await asha.dav('GET', '/packed.zip', { isAnyStatus: true })).status, 200);
+  assert.deepEqual((await asha.list('/Mixed')).filter((name) => name.startsWith('inside')).toSorted(), ['inside.txt', 'inside.zip'], 'files that are already there stay visible');
+  await asha.dav('MOVE', '/Mixed', { headers: { destination: `${nextcloud.url}/remote.php/dav/files/asha/Mixed%202` } });
+  await asha.dav('DELETE', '/Mixed 2');
+  const deleted = await readdir(path.join(nextcloud.connection.dataFolder, 'asha', 'files_trashbin', 'files'), { recursive: true });
+  assert.ok(deleted.some((name) => name.endsWith('inside.zip')) && deleted.some((name) => name.endsWith('inside.txt')), 'a deleted folder is complete in the trash');  assert.notEqual((await asha.dav('GET', '/packed.zip', { isAnyStatus: true })).status, 200);
   assert.equal((await ashaPhotos.browser.ask('PUT', '/apps/sandook/file-types/archives', { isOn: true })).status, 403, 'only the admin decides');
 });
 

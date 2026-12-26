@@ -89,7 +89,7 @@ index ff00169..9fc6fac 100644
  
    @GenerateSql({ params: [DummyValue.UUID] })
 diff --git a/server/src/repositories/job.repository.ts b/server/src/repositories/job.repository.ts
-index a5c69d1..627f1b9 100644
+index a5c69d1..4fee299 100644
 --- a/server/src/repositories/job.repository.ts
 +++ b/server/src/repositories/job.repository.ts
 @@ -189,14 +189,16 @@ export class JobRepository {
@@ -112,6 +112,30 @@ index a5c69d1..627f1b9 100644
    }
  
    private getQueueName(name: JobName) {
+@@ -209,18 +211,18 @@ export class JobRepository {
+     }
+ 
+     const promises = [];
+-    const itemsByQueue = {} as Record<string, (JobItem & { data: any; options: JobsOptions | undefined })[]>;
++    const itemsByQueue = {} as Record<string, (JobItem & { data: any; opts: JobsOptions | undefined })[]>;
+     for (const item of items) {
+       const queueName = this.getQueueName(item.name);
+       const job = {
+         name: item.name,
+         data: item.data || {},
+-        options: this.getJobOptions(item) || undefined,
+-      } as JobItem & { data: any; options: JobsOptions | undefined };
++        opts: this.getJobOptions(item) || undefined,
++      } as JobItem & { data: any; opts: JobsOptions | undefined };
+ 
+-      if (job.options?.jobId || job.options?.deduplication) {
++      if (job.opts?.jobId || job.opts?.deduplication) {
+         // need to use add() instead of addBulk() for jobId/deduplication to take effect
+-        promises.push(this.getQueue(queueName).add(item.name, item.data, job.options));
++        promises.push(this.getQueue(queueName).add(item.name, item.data, job.opts));
+       } else {
+         itemsByQueue[queueName] ||= [];
+         itemsByQueue[queueName].push(job);
 @@ -276,6 +278,12 @@ export class JobRepository {
        case JobName.PersonGenerateThumbnail: {
          return { priority: 1 };

@@ -6,14 +6,18 @@ declare(strict_types=1);
 
 namespace OCA\Sandook;
 
+use OC\Files\FilenameValidator;
 use OC\Files\Storage\Wrapper\Wrapper;
 use OCP\Constants;
+use OCP\Files\Cache\ICache;
 use OCP\Files\ForbiddenException;
+use OCP\Files\InvalidPathException;
 use OCP\Files\Storage\IStorage;
 use Sabre\DAV\Exception\Forbidden;
 
 /** Keeps out files of kinds that are not allowed. Ones that are already in a connected folder can't be opened or shared. */
 class CheckedStorage extends Wrapper {
+	public static bool $isPacking = false;
 	private FileTypes $types;
 	/** Only this part of the storage is what people see, as deleted files and older versions have other names. */
 	private string $inside;
@@ -45,7 +49,10 @@ class CheckedStorage extends Wrapper {
 
 	public function fopen(string $path, string $mode) {
 		if (in_array($mode, ['r', 'rb'], true)) {
-			return $this->isRefused($path) ? false : parent::fopen($path, $mode);
+			if ($this->isRefused($path)) {
+				throw new ForbiddenException('This kind of file can\'t be opened here.', false);
+			}
+			return parent::fopen($path, $mode);
 		}
 		$this->check($path);
 		return parent::fopen($path, $mode);
@@ -100,6 +107,24 @@ class CheckedStorage extends Wrapper {
 			$this->checkMove($targetInternalPath);
 		}
 		return parent::moveFromStorage($sourceStorage, $sourceInternalPath, $targetInternalPath);
+	}
+
+	/** Nextcloud would hide programs that are already in a folder, and then delete them unseen together with the folder. */
+	public function verifyPath(string $path, string $fileName): void {
+		try {
+			parent::verifyPath($path, $fileName);
+		} catch (InvalidPathException $exception) {
+			$file = ltrim(($path === '.' ? '' : $path) . '/' . $fileName, '/');
+			if ($exception->getCode() !== FilenameValidator::INVALID_FILE_TYPE || !$this->getWrapperStorage()->file_exists($file)) {
+				throw $exception;
+			}
+		}
+	}
+
+	/** A folder can still be downloaded in one piece: files that can't be opened are left out. */
+	public function getCache(string $path = '', ?IStorage $storage = null): ICache {
+		$cache = parent::getCache($path, $storage ?? $this);
+		return self::$isPacking ? new CheckedCache($cache, $this->isRefused(...)) : $cache;
 	}
 
 	public function isSharable(string $path): bool {

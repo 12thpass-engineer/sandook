@@ -12,6 +12,7 @@ use OCA\Sandook\CheckedStorage;
 use OCA\Sandook\FileTypes;
 use OCA\Sandook\FolderMoveListener;
 use OCA\Sandook\Notifier;
+use OCA\Sandook\PackListener;
 use OCA\Sandook\ShareCheckListener;
 use OCA\Sandook\ShareListener;
 use OCA\Sandook\SignOutListener;
@@ -19,6 +20,7 @@ use OCP\AppFramework\App;
 use OCP\AppFramework\Bootstrap\IBootContext;
 use OCP\AppFramework\Bootstrap\IBootstrap;
 use OCP\AppFramework\Bootstrap\IRegistrationContext;
+use OCP\Files\Events\BeforeZipCreatedEvent;
 use OCP\Files\Events\Node\BeforeNodeDeletedEvent;
 use OCP\Files\Events\Node\BeforeNodeRenamedEvent;
 use OCP\Files\Storage\IStorage;
@@ -44,6 +46,7 @@ class Application extends App implements IBootstrap {
 		$context->registerEventListener(BeforeUserCreatedEvent::class, AccountLimitListener::class);
 		$context->registerEventListener(BeforeUserAddedEvent::class, AccountLimitListener::class);
 		$context->registerEventListener(BeforeShareCreatedEvent::class, ShareCheckListener::class);
+		$context->registerEventListener(BeforeZipCreatedEvent::class, PackListener::class);
 		Util::connectHook('OC_Filesystem', 'preSetup', $this, 'checkFiles');		$context->registerEventListener(BeforeNodeRenamedEvent::class, FolderMoveListener::class);
 		$context->registerEventListener(BeforeNodeDeletedEvent::class, FolderMoveListener::class);
 	}
