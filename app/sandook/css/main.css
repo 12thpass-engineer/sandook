@@ -61,6 +61,7 @@ body[data-theme-dark] #sandook {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
+	height: 44px;
 	min-height: 44px;
 	padding: 0 16px;
 	border-radius: 10px;
@@ -74,6 +75,24 @@ body[data-theme-dark] #sandook {
 .sandook-dialog button.main {
 	background: var(--sandook-gold);
 	color: #16302b;
+}
+
+#sandook button.plain:is(:hover, :focus, :active),
+.sandook-dialog button.plain:is(:hover, :focus, :active) {
+	background: var(--color-background-darker);
+	color: var(--color-main-text);
+}
+
+#sandook button.main:is(:hover, :focus, :active),
+.sandook-dialog button.main:is(:hover, :focus, :active) {
+	background: #ffc14d;
+	color: #16302b;
+}
+
+#sandook .picked button.plain:is(:hover, :focus, :active),
+.sandook-viewer .plain:is(:hover, :focus, :active) {
+	background: #35675d;
+	color: #fff;
 }
 
 #sandook :focus-visible,

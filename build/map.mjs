@@ -3,15 +3,23 @@ import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 
 const SOURCE = 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_50m_admin_0_countries.geojson';
-const EXPECTED = process.env.MAP_SHA256;
+const EXPECTED = '3e458fc036ad0a66411f2c1e6cac49c5d7bfb81cb1123bc513b22511a2b7fdeb';
 
-const response = await fetch(SOURCE);
-if (!response.ok) {
-  throw new Error(`${SOURCE}: ${response.status}`);
-}
-const content = Buffer.from(await response.arrayBuffer());
+const download = async () => {
+  for (let attempt = 1; ; attempt++) {
+    const response = await fetch(SOURCE).catch((error) => ({ ok: false, status: error.message }));
+    if (response.ok) {
+      return Buffer.from(await response.arrayBuffer());
+    }
+    if (attempt === 6) {
+      throw new Error(`${SOURCE}: ${response.status}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, attempt * 5000));
+  }
+};
+const content = await download();
 const hash = createHash('sha256').update(content).digest('hex');
-if (EXPECTED && hash !== EXPECTED) {
+if (hash !== EXPECTED) {
   throw new Error(`The map is not the expected file: ${hash}`);
 }
 const round = (value) => Math.round(value * 100) / 100;

@@ -15,21 +15,47 @@
   };
 
   let world;
-  /** Every border as one path, made once. */
+  /** Every border on the flat map, with the box it fits in. */
   const getWorld = async () => {
     world ??= fetch(OC.filePath('sandook', 'img', 'world.json'))
       .then((response) => response.json())
-      .then((lines) => {
-        const land = new Path2D();
-        for (const line of lines) {
+      .then((lines) =>
+        lines.map((line) => {
+          const points = [];
+          const box = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
           for (let index = 0; index < line.length; index += 2) {
-            land[index === 0 ? 'moveTo' : 'lineTo'](toX(line[index]), toY(line[index + 1]));
+            const [x, y] = [toX(line[index]), toY(line[index + 1])];
+            points.push(x, y);
+            box.left = Math.min(box.left, x);
+            box.right = Math.max(box.right, x);
+            box.top = Math.min(box.top, y);
+            box.bottom = Math.max(box.bottom, y);
           }
-          land.closePath();
-        }
-        return land;
-      });
+          return { points, box };
+        }),
+      );
     return world;
+  };
+
+  /** Cuts off what lies far outside the picture. Drawing it would cost a lot of memory when zoomed in. */
+  const cut = (points, limits) => {
+    let list = points;
+    for (const [axis, limit, sign] of limits) {
+      const result = [];
+      for (let index = 0; index < list.length; index += 2) {
+        const before = (index + list.length - 2) % list.length;
+        const isInside = (list[index + axis] - limit) * sign >= 0;
+        if (isInside !== (list[before + axis] - limit) * sign >= 0) {
+          const part = (limit - list[before + axis]) / (list[index + axis] - list[before + axis]);
+          result.push(list[before] + (list[index] - list[before]) * part, list[before + 1] + (list[index + 1] - list[before + 1]) * part);
+        }
+        if (isInside) {
+          result.push(list[index], list[index + 1]);
+        }
+      }
+      list = result;
+    }
+    return list;
   };
 
   const show = async (page, { openPhoto }) => {
@@ -78,16 +104,36 @@
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
       context.fillStyle = colour('--map-sea');
       context.fillRect(0, 0, width, height);
-      context.save();
-      context.translate(width / 2, height / 2);
-      context.scale(view.scale, view.scale);
-      context.translate(-view.x, -view.y);
+      const edge = 40 / view.scale;
+      const seen = { left: view.x - width / 2 / view.scale - edge, right: view.x + width / 2 / view.scale + edge, top: view.y - height / 2 / view.scale - edge, bottom: view.y + height / 2 / view.scale + edge };
+      const limits = [[0, seen.left, 1], [0, seen.right, -1], [1, seen.top, 1], [1, seen.bottom, -1]];
+      context.beginPath();
+      for (const { points: border, box: around } of land) {
+        if (around.right < seen.left || around.left > seen.right || around.bottom < seen.top || around.top > seen.bottom) {
+          continue;
+        }
+        const isWhole = around.left >= seen.left && around.right <= seen.right && around.top >= seen.top && around.bottom <= seen.bottom;
+        const shown = isWhole ? border : cut(border, limits);
+        let last;
+        for (let index = 0; index < shown.length; index += 2) {
+          const x = (shown[index] - view.x) * view.scale + width / 2;
+          const y = (shown[index + 1] - view.y) * view.scale + height / 2;
+          if (!last) {
+            context.moveTo(x, y);
+          } else if (Math.abs(x - last.x) + Math.abs(y - last.y) < 0.8) {
+            continue;
+          } else {
+            context.lineTo(x, y);
+          }
+          last = { x, y };
+        }
+        context.closePath();
+      }
       context.fillStyle = colour('--map-land');
-      context.fill(land, 'evenodd');
-      context.lineWidth = 1 / view.scale;
+      context.fill('evenodd');
+      context.lineWidth = 1;
       context.strokeStyle = colour('--map-border');
-      context.stroke(land);
-      context.restore();
+      context.stroke();
       groups = makeGroups(width, height);
       context.textAlign = 'center';
       context.textBaseline = 'middle';

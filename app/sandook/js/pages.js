@@ -24,8 +24,8 @@
 
   const showMemories = async (page) => {
     const now = new Date();
-    const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())).toISOString();
-    const memories = (await askPhotos(`/memories?for=${encodeURIComponent(today)}`)).filter(({ type, assets }) => type === 'on_this_day' && assets.length > 0);
+    const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+    const memories = (await askPhotos(`/memories?for=${today}`)).filter(({ type, assets }) => type === 'on_this_day' && assets.length > 0);
     if (memories.length === 0) {
       return;
     }
