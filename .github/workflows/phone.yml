@@ -1,0 +1,138 @@
+name: Phone app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, phone]
+    paths: ['phone/**', '.github/workflows/phone.yml']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: 3.50.4
+  FLUTTER_COMMIT: fd84ba6db81a704a5cc59ea539c3ecc244c930b3
+
+jobs:
+  app:
+    name: Check, test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: phone
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Flutter
+        run: |
+          git clone -q --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter "$RUNNER_TEMP/flutter"
+          test "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = "$FLUTTER_COMMIT"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze
+      - run: flutter test --exclude-tags picture
+      - name: Pictures of the screens
+        run: flutter test --tags picture --update-goldens
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Sandook-phone-screens
+          path: phone/test/pictures
+      - name: Build
+        run: |
+          flutter build apk --release
+          mkdir -p "$RUNNER_TEMP/apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/apk/Sandook-phone.apk"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Sandook-phone
+          path: ${{ runner.temp }}/apk/Sandook-phone.apk
+
+  server:
+    name: Against a real server
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Flutter
+        run: |
+          git clone -q --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter "$RUNNER_TEMP/flutter"
+          test "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = "$FLUTTER_COMMIT"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Start the server with our app
+        run: |
+          python3 phone/server_check/bridge.py > "$RUNNER_TEMP/bridge.log" 2>&1 &
+          # Passwords for a server that only lives as long as this job.
+          password="Check-$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          docker run -d --name server -p 8282:80 --add-host host.docker.internal:host-gateway \
+            -e SQLITE_DATABASE=nextcloud -e NEXTCLOUD_ADMIN_USER=admin -e NEXTCLOUD_ADMIN_PASSWORD="$password" \
+            -e NEXTCLOUD_TRUSTED_DOMAINS=127.0.0.1 nextcloud:35.0.4-apache
+          for i in $(seq 1 90); do
+            curl -fs http://127.0.0.1:8282/status.php | grep -q '"installed":true' && break
+            sleep 4
+          done
+          occ() { docker exec -u www-data -e OC_PASS="$password" -e NC_PASS="$password" server php occ "$@"; }
+          docker cp app/sandook server:/var/www/html/custom_apps/sandook
+          docker exec server chown -R www-data:www-data /var/www/html/custom_apps/sandook
+          occ config:system:set sandook url --value=http://host.docker.internal:8290
+          occ config:system:set sandook secret --value=check
+          occ app:enable sandook
+          occ user:add --password-from-env asha
+          occ user:add --password-from-env ben
+          token="$(occ user:auth-tokens:add --password-from-env asha | tail -n 1)"
+          echo "::add-mask::$token"
+          echo "SERVER_APP_PASSWORD=$token" >> "$GITHUB_ENV"
+      - name: The app's own code against it
+        working-directory: phone
+        env:
+          SERVER: http://127.0.0.1:8282
+          SERVER_USER: asha
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter test server_check/server_test.dart
+      - name: Server log
+        if: failure()
+        run: docker exec server tail -n 30 data/nextcloud.log || docker logs --tail 50 server
+
+  emulator:
+    name: Start it on an Android emulator
+    needs: app
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: Sandook-phone
+      - name: Allow the emulator to use the processor directly
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          script: |
+            adb install Sandook-phone.apk
+            adb shell am start -W -n app.sandook.phone/.MainActivity
+            sleep 15
+            adb exec-out screencap -p > emulator-light.png
+            adb shell cmd uimode night yes
+            sleep 6
+            adb exec-out screencap -p > emulator-dark.png
+            adb shell pidof app.sandook.phone
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: Sandook-phone-emulator
+          path: emulator-*.png
