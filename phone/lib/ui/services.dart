@@ -61,7 +61,7 @@ class ServerImage extends ImageProvider<ServerImage> {
           await kept.writeAsBytes(bytes);
         }
       }
-      return decode(await ui.ImmutableBuffer.fromUint8List(bytes));
+      return await decode(await ui.ImmutableBuffer.fromUint8List(bytes));
     } catch (_) {
       // So it is asked for again later, for example when the server was still preparing it.
       PaintingBinding.instance.imageCache.evict(this);

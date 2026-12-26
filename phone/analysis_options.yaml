@@ -10,6 +10,9 @@
 include: package:flutter_lints/flutter.yaml
 
 analyzer:
+  errors:
+    # The pinned Flutter announces that Material moves to its own package. It is taken when Flutter is moved up.
+    deprecated_member_use: ignore
   exclude:
     - build/**
     - android/**

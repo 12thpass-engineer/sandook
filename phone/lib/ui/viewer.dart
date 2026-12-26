@@ -233,7 +233,7 @@ class _VideoState extends State<_Video> {
         player = VideoPlayerController.networkUrl(services.connection.address(Photos.video(widget.id)), httpHeaders: {'cookie': cookie});
       }
       await player.initialize();
-      if (!mounted) return player.dispose();
+      if (!mounted) return await player.dispose();
       setState(() => _player = player);
       await player.play();
     } catch (error) {

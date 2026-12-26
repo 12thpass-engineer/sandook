@@ -101,13 +101,13 @@ class FilesTabState extends State<FilesTab> {
   }
 
   Future<void> _upload() async {
-    final picked = await FilePicker.pickFiles(allowMultiple: true);
-    if (picked == null || !mounted) return;
+    final picked = await FilePicker.pickFiles();
+    if (picked.isEmpty || !mounted) return;
     final folder = _folder;
     var refused = 0;
     await _change('Uploading', () async {
       final uploader = Uploader(_files);
-      for (final chosen in picked.files) {
+      for (final chosen in picked) {
         final path = chosen.path;
         if (path == null) continue;
         if (mounted) setState(() => _busy = 'Uploading ${chosen.name}');
