@@ -37,6 +37,7 @@ Name: desktopicon; Description: "Put Sandook on the desktop"; Flags: unchecked
 Type: filesandordirs; Name: "{app}\nextcloud"
 Type: filesandordirs; Name: "{app}\php"
 Type: filesandordirs; Name: "{app}\server"
+Type: filesandordirs; Name: "{app}\recognition"
 Type: filesandordirs; Name: "{app}\bridge"
 Type: filesandordirs; Name: "{app}\runtime"
 Type: filesandordirs; Name: "{app}\ui"

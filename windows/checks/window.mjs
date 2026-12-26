@@ -318,7 +318,7 @@ assert.equal(powershell('@(Get-Process Sandook).Count'), '1', 'opening it twice 
 ok('it keeps running in the tray, and opening it again brings the window back');
 
 // locked after the window was closed
-for (const name of ['Connected folders', 'Storage', 'Performance', 'Background', 'Fix problems', 'Security']) {
+for (const name of ['Connected folders', 'Storage', 'Performance', 'Faces and word search', 'Background', 'Fix problems', 'Security']) {
   await page.getByRole('navigation').getByRole('button', { name, exact: true }).click();
   await page.getByText('Settings are locked').waitFor();
 }
@@ -333,6 +333,11 @@ await page.getByRole('button', { name: 'Sign in' }).click();
 await page.getByRole('checkbox', { name: 'Lock settings' }).waitFor();
 await checkLayout(page, 'Security');
 ok('settings are locked again once the window has been closed');
+
+// faces and word search, without the download
+await page.getByRole('button', { name: 'Faces and word search' }).click();
+await page.getByRole('button', { name: 'Download and turn on' }).waitFor();
+await checkLayout(page, 'Faces and word search');
 
 // problems
 await page.getByRole('button', { name: 'Fix problems' }).click();

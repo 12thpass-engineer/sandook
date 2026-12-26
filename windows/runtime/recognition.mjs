@@ -62,8 +62,6 @@ export class Recognition {
     const args = ['-X', 'utf8', '-m', 'sandook_ml', 'fetch', '--models', this.#folder, ...Object.values(MODELS).flatMap((name) => ['--model', name])];
     const child = spawn(this.#python, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     this.#fetching = { child, isCancelled: false };
-    const { signal } = this.#fetching;
-    void signal;
     this.progress = { done: 0, total };
     this.#onChange();
     let errors = '';

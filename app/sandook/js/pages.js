@@ -69,6 +69,9 @@
     return showPhotos(page, fromTimeline({ isFavorite: true }), { head, empty: 'No favourites yet. Open a photo and choose Favourite.' });
   };
 
+  /** A search by words always finds something, so only what fits best is shown. */
+  const MOST_ALIKE = 40;
+
   /** Immich answers searches one part at a time. */
   const searchAll = async (query, most = 5000) => {
     const found = [];
@@ -89,13 +92,14 @@
   const search = async (page, text) => {
     const head = makeHead(`Results for ${text}`, '');
     page.append(head.element);
-    const [people, ...lists] = await Promise.all([
+    const [people, alike, ...lists] = await Promise.all([
       askPhotos(`/search/person?name=${encodeURIComponent(text)}`).catch(() => []),
+      askPhotos('/search/smart', { method: 'POST', body: { query: text, size: MOST_ALIKE, withExif: true } }).then(({ assets }) => assets.items, () => []),
       ...['originalFileName', 'description', 'city', 'state', 'country'].map((field) => searchAll({ [field]: text }).catch(() => [])),
-      askPhotos('/search/smart', { method: 'POST', body: { query: text, size: 200, withExif: true } }).then(({ assets }) => assets.items, () => []),
     ]);
     const ofPeople = people.length > 0 ? await searchAll({ personIds: [people[0].id] }).catch(() => []) : [];
-    const found = new Map([...lists.flat(), ...ofPeople].map((asset) => [asset.id, asset]));
+    head.say(alike.length > 0 ? 'Names, places and people that match, and the photos that look most like it.' : '');
+    const found = new Map([...lists.flat(), ...alike, ...ofPeople].map((asset) => [asset.id, asset]));
     return showPhotos(page, fromList([...found.values()]), { head, empty: 'Nothing found. Try the name of a file, a place, a person or a word from a description.' });
   };
 
@@ -117,7 +121,7 @@
     page.append(
       shown.length > 0
         ? makeCovers(shown.map(({ id, name }) => ({ href: `#person-${id}`, picture: `${photos}/people/${id}/thumbnail`, name: name || 'Add a name', isRound: true })))
-        : h('p', { class: 'empty' }, 'No people yet. Finding faces is not part of this version.'),
+        : h('p', { class: 'empty' }, 'No people yet. Someone appears here once they are in at least three photos. The admin can turn this on in the Sandook window, under Faces and word search.'),
     );
   };
 

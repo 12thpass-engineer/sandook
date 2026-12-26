@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['bridge/**', 'app/**', 'immich/**', 'build/**', 'proof/**', 'windows/**', '.github/**']
+    paths: ['bridge/**', 'app/**', 'immich/**', 'machine-learning/**', 'build/**', 'proof/**', 'windows/**', '.github/**']
 
 # a newer push replaces the run of an older one
 concurrency:
@@ -102,6 +102,55 @@ jobs:
           path: parts/photos.tar
           retention-days: 90
 
+  recognition:
+    name: Faces and word search program
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Keep line endings as they are
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: part
+        with:
+          path: parts/recognition.tar
+          key: recognition-${{ env.IMMICH_COMMIT }}-${{ hashFiles('machine-learning/build.ps1', 'machine-learning/windows.patch', 'machine-learning/models.json', 'machine-learning/sandook_ml.py') }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.part.outputs.cache-hit != 'true'
+        with:
+          repository: 12thpassengineer/immich
+          ref: ${{ env.IMMICH_COMMIT }}
+          path: source
+          sparse-checkout: machine-learning
+          persist-credentials: false
+      - name: Build
+        if: steps.part.outputs.cache-hit != 'true'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          New-Item -ItemType Directory -Force parts, out | Out-Null
+          machine-learning/build.ps1 -Immich source -Output out/recognition
+          tar -cf parts/recognition.tar -C out recognition
+
+  pictures:
+    name: Free pictures for the checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: pictures
+        with:
+          path: pictures
+          key: pictures-${{ hashFiles('machine-learning/test/pictures.json') }}
+          enableCrossOsArchive: true
+      - name: Download
+        if: steps.pictures.outputs.cache-hit != 'true'
+        run: node machine-learning/test/get-pictures.mjs pictures
+
   server:
     name: Our copy of Immich's server
     runs-on: ubuntu-latest
@@ -181,7 +230,7 @@ jobs:
 
   photos:
     name: Photos and files
-    needs: [code, base, photo-parts, server, window]
+    needs: [code, base, photo-parts, recognition, server, window]
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -209,7 +258,7 @@ jobs:
 
   chat:
     name: Chat
-    needs: [code, base, photo-parts, server, window]
+    needs: [code, base, photo-parts, recognition, server, window]
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -224,9 +273,41 @@ jobs:
         if: failure()
         run: windows\checks\logs.ps1
 
+  people:
+    name: Faces and word search
+    needs: [code, base, photo-parts, recognition, pictures, server, window]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/assemble
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: pictures
+          key: pictures-${{ hashFiles('machine-learning/test/pictures.json') }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: Use it
+        timeout-minutes: 30
+        run: |
+          npm install --prefix "$env:RUNNER_TEMP\tools" --no-audit --no-fund playwright-core@1.57.0
+          node proof/recognition.mjs "$env:RUNNER_TEMP\Sandook" "$env:RUNNER_TEMP\work" pictures "$env:RUNNER_TEMP\tools"
+      - name: Show logs
+        if: failure()
+        run: windows\checks\logs.ps1
+      - name: Keep the pictures of the pages
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: people-screens
+          path: ${{ runner.temp }}\work\screens
+          if-no-files-found: ignore
+
   vault:
     name: Vault
-    needs: [code, base, photo-parts, server, window]
+    needs: [code, base, photo-parts, recognition, server, window]
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -250,7 +331,7 @@ jobs:
 
   desktop:
     name: Window and installer
-    needs: [code, base, photo-parts, server, window]
+    needs: [code, base, photo-parts, recognition, server, window]
     runs-on: windows-latest
     timeout-minutes: 60
     steps:

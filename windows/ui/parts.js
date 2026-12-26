@@ -19,6 +19,7 @@ export const h = (tag, props = {}, ...children) => {
 const ICONS = {
   home: '\uE80F',
   folder: '\uE8B7',
+  people: '\uE716',
   drive: '\uEDA2',
   speed: '\uEC4A',
   background: '\uE7E8',

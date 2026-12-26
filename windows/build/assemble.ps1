@@ -1,6 +1,6 @@
 # Puts the finished parts together into one folder that runs without installing anything else.
 param(
-  [Parameter(Mandatory)] [string] $Parts, # base.tar, photos.tar, server.tar and window.tar
+  [Parameter(Mandatory)] [string] $Parts, # base.tar, photos.tar, recognition.tar, server.tar and window.tar
   [Parameter(Mandatory)] [string] $App
 )
 $ErrorActionPreference = 'Stop'
@@ -9,7 +9,9 @@ $windows = Split-Path $PSScriptRoot
 $repository = Split-Path $windows
 
 New-Item -ItemType Directory $App, "$App\licenses" | Out-Null
-foreach ($part in 'base', 'photos', 'window') { tar -xf "$Parts\$part.tar" -C $App }
+foreach ($part in 'base', 'photos', 'window', 'recognition') { tar -xf "$Parts\$part.tar" -C $App }
+Copy-Item "$repository\machine-learning\models.json" "$App\recognition"
+Copy-Item "$repository\machine-learning\LICENSES.md" "$App\licenses\Faces and word search.md"
 Remove-Item "$App\server\dist" -Recurse
 tar -xf "$Parts\server.tar" -C "$App\server"
 

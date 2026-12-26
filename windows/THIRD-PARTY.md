@@ -21,6 +21,7 @@ https://github.com/12thpassengineer/sandook. It runs the official Nextcloud 35.0
 | [libheif](https://github.com/strukturag/libheif), [libde265](https://github.com/strukturag/libde265) | Reading iPhone photos | LGPL v3 |
 | [x265](https://bitbucket.org/multicoreware/x265_git) | Included with libheif | GPL v2 |
 | [ExifTool](https://exiftool.org) | Reading photo details | Artistic License or GPL |
+| [Python](https://www.python.org), [ONNX Runtime](https://onnxruntime.ai) and others, listed in `Faces and word search.md` | Faces and word search | PSF License, MIT and others |
 | [MapLibre GL JS](https://maplibre.org) | The street map | BSD 3-Clause |
 | [Natural Earth](https://www.naturalearthdata.com) | The simple map without internet | Public domain |
 | [cppcryptfs](https://github.com/bailey27/cppcryptfs) | The encrypted vault | MIT |

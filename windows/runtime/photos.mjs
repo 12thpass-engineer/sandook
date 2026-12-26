@@ -123,6 +123,20 @@ export class Photos {
     await bridge.start(this.#start.port);
   }
 
+  /** Lets Immich go through the photos that were there before faces and word search were turned on. */
+  async recogniseOlder() {
+    for (const queue of ['smartSearch', 'faceDetection']) {
+      const response = await fetch(`http://127.0.0.1:${this.#start.port}/admin`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${this.#start.secret}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'start', queue, isForced: false }),
+      });
+      if (!response.ok) {
+        throw new Error(`Older photos were not added to ${queue}: ${response.status}`);
+      }
+    }
+  }
+
   /** The bridge goes on where it was the next time, so a slow answer must not hold up closing the app. */
   async stopBridge() {
     const bridge = this.#bridge;

@@ -17,6 +17,7 @@ import { getGraphicsEnv, testGraphics } from './graphics.mjs';
 import { Home, allowUser, copyChecked, getSystemFolder, hasLibrary, measureFolder } from './home.mjs';
 import { assess, pickGraphics, planResources, resolveResources, suggestLocation } from './machine.mjs';
 import { SignInRequired } from './php.mjs';
+import { NEEDED_BYTES } from './recognition.mjs';
 import { Services, isPortFree } from './services.mjs';
 import { RESERVED_BYTES, Settings } from './settings.mjs';
 import { Vault } from './vault.mjs';
@@ -82,7 +83,8 @@ const announceLock = () => {
 // The reason for a problem can name folders.
 const describeState = ({ phase, detail }) => ({ phase, detail: phase === 'failed' && isLocked() ? HIDDEN_REASON : detail });
 
-const services = new Services({ app, onState: (state) => channel.emit('state', describeState(state)) });
+const services = new Services({ app, onState: (state) => channel.emit('state', describeState(state)), onRecognition: () => announceRecognition() });
+let recognitionProblem = '';
 const connected = new ConnectedFolders({ services, settings });
 
 const vault = new Vault({
@@ -99,7 +101,7 @@ const getContent = () => (vault.isOpen ? path.join(vault.root, 'Sandook') : sett
 const CONTENT = ['data', 'photos', 'backups', ...['config', 'sessions', 'database', 'jobs'].map((name) => path.join('system', name))];
 const LEFTOVERS = [
   ...['temporary', 'web'],
-  ...['nextcloud', 'php', 'web', 'web-start', 'workers', 'chat', 'cache', 'jobs', 'photos', 'database', 'database-start'].flatMap((name) => [`logs/${name}.log`, `logs/${name}.log.old`]),
+  ...['nextcloud', 'php', 'web', 'web-start', 'workers', 'chat', 'cache', 'jobs', 'photos', 'recognition', 'database', 'database-start'].flatMap((name) => [`logs/${name}.log`, `logs/${name}.log.old`]),
   'logs/nextcloud.log.1',
 ].map((name) => path.join('system', name));
 
@@ -226,6 +228,7 @@ const measure = async () => {
 const useFolder = async (folder) => {
   settings.use(getSystemFolder(folder));
   services.use(folder);
+  services.recognition.use(getSystemFolder(folder));
   currentFolder = folder;
   await settings.load();
   await vault.use(folder);
@@ -435,6 +438,7 @@ const start = async ({ isRepairWanted = false } = {}) => {
     secrets: await settings.loadSecrets(services.folders.database),
     plan: planResources({ cpus, memoryMb }),
     policyFile: settings.photoPolicyFile,
+    isRecognitionOn: settings.values.isRecognitionOn,
     photoEnv: getGraphicsEnv(chosen, graphics),
     apps: bundle.allApps,
     isRepairWanted,
@@ -462,6 +466,54 @@ const start = async ({ isRepairWanted = false } = {}) => {
   if (services.isReady) {
     afterStart();
   }
+};
+
+// faces and word search
+
+const describeRecognition = async () => ({
+  isOn: settings.values.isRecognitionOn,
+  progress: services.recognition.progress ?? null,
+  problem: recognitionProblem,
+  downloadBytes: await services.recognition.getDownloadBytes().catch(() => 0),
+  neededBytes: NEEDED_BYTES,
+});
+
+const announceRecognition = () => {
+  if (!isLocked()) {
+    void describeRecognition().then((state) => channel.emit('recognition', state));
+  }
+};
+
+const turnOnRecognition = async () => {
+  if (settings.values.isRecognitionOn || services.recognition.progress) {
+    return;
+  }
+  requireReady();
+  const { limitBytes, usedBytes, drive } = await getStorage();
+  if (drive.freeBytes < NEEDED_BYTES + RESERVED_BYTES) {
+    throw new Error(`Drive ${drive.root} has too little free space. This needs about 3.3 GB.`);
+  }
+  if (usedBytes + NEEDED_BYTES > limitBytes) {
+    throw new Error('This needs about 3.3 GB, which is more than the storage limit leaves. Raise the limit on the Storage page first.');
+  }
+  recognitionProblem = '';
+  // Goes on by itself, as it can take long. The window and the checks ask how far it is.
+  void (async () => {
+    if (await services.recognition.fetch()) {
+      await settings.update({ isRecognitionOn: true });
+      connected.stopReading();
+      await services.stop();
+      await start();
+      if (services.isReady) {
+        await services.photos.recogniseOlder();
+      }
+    }
+  })()
+    .catch((error) => {
+      console.error(error);
+      recognitionProblem = error.message;
+    })
+    .finally(announceRecognition);
 };
 
 const assessHardware = async ({ hardware }) => {
@@ -560,6 +612,7 @@ const methods = {
     const checked = checkResources(resources);
     settings.use(getSystemFolder(location));
     services.use(location);
+    services.recognition.use(getSystemFolder(location));
     currentFolder = location;
     const id = randomUUID();
     await vault.use(location);
@@ -808,6 +861,19 @@ const methods = {
 
   getAddresses,
 
+  getRecognition: () => describeRecognition(),
+  turnOnRecognition,
+  cancelRecognition: () => services.recognition.cancel(),
+  /** Names given to people are kept, and are there again when it is turned on later. */
+  turnOffRecognition: async () => {
+    services.recognition.cancel();
+    await settings.update({ isRecognitionOn: false });
+    connected.stopReading();
+    await services.stop();
+    await services.recognition.remove();
+    await start();
+  },
+
   /** Only for the automatic checks. */
   check: async ({ action }) => {
     if (!isChecking) {
@@ -823,6 +889,7 @@ const methods = {
 };
 
 const quit = async () => {
+  services.recognition.cancel();
   for (const analysis of analyses.values()) {
     analysis.abort();
   }

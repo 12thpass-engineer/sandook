@@ -30,6 +30,8 @@ const defaults = {
   // The account that owns the connected folders.
   adminId: null,
   lastBackupAt: 0,
+  // Whether people and things in photos are recognised, which needs a large download.
+  isRecognitionOn: false,
   // Whether a finished or interrupted change to the vault left files outside it that this app put there.
   isContentLeft: false,
   // Whether seeing and changing the settings needs the admin's sign-in.

@@ -17,6 +17,11 @@ runs:
         path: parts/photos.tar
         key: photos-${{ env.IMMICH_ARTIFACT }}-1
         fail-on-cache-miss: true
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: parts/recognition.tar
+        key: recognition-${{ env.IMMICH_COMMIT }}-${{ hashFiles('machine-learning/build.ps1', 'machine-learning/windows.patch', 'machine-learning/models.json', 'machine-learning/sandook_ml.py') }}
+        fail-on-cache-miss: true
     # a copy saved by the Linux container can't be read on Windows, so this one comes from the run itself
     - name: Get our copy of Immich's server
       shell: pwsh

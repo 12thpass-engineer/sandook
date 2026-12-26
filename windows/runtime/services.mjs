@@ -10,6 +10,7 @@ import { promisify } from 'node:util';
 import { Photos } from './photos.mjs';
 import { Php, formatConfig, formatIni, getIni, toForwardSlashes, writeWhole } from './php.mjs';
 import { RESERVED_BYTES } from './settings.mjs';
+import { Recognition } from './recognition.mjs';
 import { formatWebServer } from './web.mjs';
 
 const execute = promisify(execFile);
@@ -92,11 +93,12 @@ export class Services {
   /** Whether the storage limit has been reached. */
   isFull = false;
 
-  constructor({ app, onState }) {
+  constructor({ app, onState, onRecognition }) {
     this.#app = app;
     this.#onState = onState;
     this.php = new Php({ app, getFolders: () => this.#folders });
     this.photos = new Photos({ app });
+    this.recognition = new Recognition({ app, onChange: onRecognition });
   }
 
   /** Everything Nextcloud keeps is under this folder, which is the one the user chose or the vault inside it. */
@@ -215,8 +217,8 @@ export class Services {
     signal.throwIfAborted();
 
     this.#setState('starting', 'Starting the cache');
-    const [photos, bridge, chat] = await findFreePorts(3);
-    this.#ports = { photos, bridge, chat };
+    const [photos, bridge, chat, recognition] = await findFreePorts(4);
+    this.#ports = { photos, bridge, chat, recognition };
     this.#bridgeSecret = randomBytes(24).toString('hex');
     this.#queue = await this.#startQueue(signal, {
       name: 'cache',
@@ -363,8 +365,16 @@ export class Services {
       secrets,
       folders: this.#folders,
       policyFile,
-      env: { ...plan.photos, ...photoEnv },
+      env: { ...plan.photos, ...photoEnv, ...(this.#config.isRecognitionOn && this.recognition.getEnv(this.#ports.recognition)) },
     });
+    const recognition = this.#config.isRecognitionOn
+      ? this.recognition.start({
+          port: this.#ports.recognition,
+          threads: plan.recognitionThreads,
+          launch: (program, values) => this.#spawnLogged('recognition', program, values, { cwd: this.#folders.temporary, keepsInput: true }),
+        })
+      : undefined;
+    recognition?.catch((error) => console.error(error));
     this.#photoServer = await this.#spawnLogged('photos', file, args, options);
     this.#workers = await this.#startWorkers('workers', await findFreePort(), plan.workers);
     this.#chatWorkers = await this.#startWorkers('chat', this.#ports.chat, plan.chatWorkers);
@@ -373,6 +383,7 @@ export class Services {
       this.#waitForServer(port, version, signal),
       this.photos.waitForServer({ port: this.#ports.photos, server: this.#photoServer, signal, log: path.join(this.#folders.logs, 'photos.log') }),
     ]);
+    await recognition?.catch(() => {});
     signal.throwIfAborted();
     this.#setState('starting', 'Joining files and photos');
     await this.photos.connect({
@@ -410,7 +421,7 @@ export class Services {
     this.#jobs = undefined;
     await this.#endTree(server);
     await this.php.stop();
-    await this.photos.stopBridge();
+    await Promise.all([this.photos.stopBridge(), this.recognition.stop()]);
     // Unfinished work of these stays in the job queue for the next start.
     await Promise.all([this.#endTree(workers), this.#endTree(chatWorkers), this.#endTree(photoServer)]);
     if (jobs && jobs.child.exitCode === null) {
@@ -459,11 +470,13 @@ export class Services {
     return log;
   }
 
-  async #spawnLogged(name, file, args, { input, ...options }) {
+  async #spawnLogged(name, file, args, { input, keepsInput = false, ...options }) {
     const child = spawn(file, args, { windowsHide: true, ...options });
     const exited = whenExited(child);
     child.stdin.on('error', () => {});
-    child.stdin.end(input);
+    if (!keepsInput) {
+      child.stdin.end(input);
+    }
     const log = await this.#openLog(name);
     child.stdout.pipe(log, { end: false });
     child.stderr.pipe(log, { end: false });

@@ -142,6 +142,7 @@ export const planResources = ({ cpus, memoryMb }) => {
     // Six people at most, each with the chat open in a few places. A waiting chat takes about 60 MB.
     chatWorkers: Math.max(8, Math.min(20, Math.floor(memoryMb / 512))),
     workerMemoryMb: 512,
+    recognitionThreads: Math.max(1, Math.floor(cpus / 2)),
     queueMb: share(0.03, 64, 256),
     database: {
       shared_buffers: `${databaseMb}MB`,

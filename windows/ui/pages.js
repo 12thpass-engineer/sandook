@@ -456,6 +456,62 @@ const performancePage = ({ store }) => {
   ];
 };
 
+/** People and things in photos. Off until the admin wants it, as it needs a large download. */
+const recognitionPage = ({ signal }) => {
+  const content = h('div', { class: 'stack' });
+  const { element, report } = createReport();
+  let shown;
+  const filled = h('span', { class: 'usage-filled' });
+  const amount = h('p', { class: 'note', role: 'status' });
+  const show = ({ isOn, progress, problem, downloadBytes, neededBytes }) => {
+    if (progress) {
+      const percent = (progress.done / progress.total) * 100;
+      filled.style.width = `${percent}%`;
+      amount.textContent = `${size(progress.done)} of ${size(progress.total)}, ${Math.floor(percent)}%`;
+    }
+    report(problem);
+    const next = progress ? 'fetching' : isOn ? 'on' : 'off';
+    if (next === shown) {
+      return;
+    }
+    shown = next;
+    if (next === 'fetching') {
+      content.replaceChildren(
+        h('h2', {}, 'Downloading'),
+        h('div', { class: 'usage-bar' }, filled),
+        amount,
+        h('p', {}, 'You can go on using Sandook. When the download is finished, Sandook restarts, which takes about a minute.'),
+        h('div', { class: 'actions' }, actionButton({ label: 'Stop the download', report }, () => call('cancelRecognition'))),
+      );
+    } else if (next === 'on') {
+      content.replaceChildren(
+        h('p', {}, 'It is on. New photos are added by themselves. Older ones follow in the background, which can take hours for a large library.'),
+        h(
+          'div',
+          { class: 'actions' },
+          actionButton({ label: 'Turn off and free the space', busy: 'Turning off', report }, async () => {
+            await call('turnOffRecognition');
+            show(await call('getRecognition'));
+          }),
+        ),
+      );
+    } else {
+      content.replaceChildren(
+        h('p', {}, `This needs a download of ${size(downloadBytes)}, about ${size(neededBytes)} on the drive, and more than 1 GB of memory while it works. Finding people is not perfect: some photos are missed, and some need your help.`),
+        h('div', { class: 'actions' }, actionButton({ label: 'Download and turn on', kind: 'primary', report }, () => call('turnOnRecognition'))),
+      );
+    }
+  };
+  on('recognition', show, signal);
+  call('getRecognition').then(show, (error) => report(error.message));
+  return [
+    h('h1', {}, 'Faces and word search'),
+    h('p', { class: 'intro' }, 'Sandook can show the people in your photos, and find photos by words such as "birthday cake" or "लाल साइकिल". This happens on this PC. No photo is sent anywhere.'),
+    content,
+    element,
+  ];
+};
+
 const backgroundPage = () => {
   const content = h('div');
   const { element, report } = createReport();
@@ -545,6 +601,7 @@ export const PAGES = [
   { name: 'Connected folders', icon: 'folder', isPrivate: true, render: foldersPage },
   { name: 'Storage', icon: 'drive', isPrivate: true, render: storagePage },
   { name: 'Performance', icon: 'speed', isPrivate: true, render: performancePage },
+  { name: 'Faces and word search', icon: 'people', isPrivate: true, render: recognitionPage },
   { name: 'Background', icon: 'background', isPrivate: true, render: backgroundPage },
   { name: 'Security', icon: 'lock', isPrivate: true, render: securityPage },
   { name: 'Fix problems', icon: 'repair', isPrivate: true, render: problemsPage },
