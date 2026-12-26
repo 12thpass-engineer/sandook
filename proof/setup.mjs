@@ -21,12 +21,14 @@ export const startEngine = (app, data) => {
     env: { ...process.env, SANDOOK_CHECKS: '1' },
   });
   const waiting = new Map();
+  const states = [];
   let lastId = 0;
   const send = (message) => child.stdin.write(`${JSON.stringify(message)}\n`);
   createInterface({ input: child.stdout }).on('line', (line) => {
     const message = JSON.parse(line);
     if (message.event) {
       if (message.event === 'state') {
+        states.push(message.data);
         console.log(`     ${path.basename(app)}: ${message.data.phase} ${message.data.detail}`);
       }
     } else if (message.method) {
@@ -49,6 +51,7 @@ export const startEngine = (app, data) => {
         waiting.set(id, ({ result, error }) => (error === undefined ? resolve(result) : reject(new Error(`${method}: ${error}`))));
         send({ id, method, params });
       }),
+    states,
     quit: async () => {
       send({ id: ++lastId, method: 'quit' });
       return exited;
