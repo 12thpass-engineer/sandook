@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- windows/build/icon.svg, made smaller so it stays inside the safe circle. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="256"
+    android:viewportHeight="256">
+    <group android:pivotX="128" android:pivotY="128" android:scaleX="0.68" android:scaleY="0.68">
+        <path android:fillColor="#F5B02E" android:pathData="M46,112Q46,58 100,58h56q54,0 54,54v8H46z"/>
+        <path android:fillColor="#F5B02E" android:pathData="M46,132h164v66H46z"/>
+        <path android:fillColor="#12473F" android:pathData="M110,108h36v48h-36z"/>
+        <path android:fillColor="#F5B02E" android:pathData="M121,120h14v24h-14z"/>
+    </group>
+</vector>
