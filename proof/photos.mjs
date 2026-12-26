@@ -728,6 +728,8 @@ await step('a connected folder is found again when its drive has another letter'
 });
 
 await step('photos of others can be in your own album, for as long as you may see them', async () => {
+  await nextcloud.me.ocs('PUT', '/cloud/users/asha/enable');
+  ashaPhotos = await openPhotos(asha);
   await asha.makeFolder('/For Ben');
   await asha.upload('/For Ben/boat trip.jpg', makePicture('boat trip'));
   await asha.upload('/one for Ben.jpg', makePicture('one for Ben'));
@@ -769,7 +771,6 @@ await step('a whole drive can be connected', async () => {
 });
 
 await step('everything is still there after a restart', async () => {
-  await nextcloud.me.ocs('PUT', '/cloud/users/asha/enable');
   const before = beach.id;
   await nextcloud.engine.call('restart');
   ashaPhotos = await openPhotos(asha);

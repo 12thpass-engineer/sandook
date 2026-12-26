@@ -108,6 +108,8 @@ const IMMICH_TRIGGERS = `
 const getChecksum = (path) => createHash('sha1').update(`path:${path}`).digest();
 const withoutEndSlash = (value) => value.replace(/\/+$/, '');
 const joinPath = (folder, name) => (name ? `${folder}/${name}` : folder);
+/** Immich writes a whole drive with a slash behind it, and every other folder without one. */
+const toFolderPath = (folder) => (folder.endsWith(':') ? `${folder}/` : folder);
 
 /** The folder Immich may look through. Anything but a real folder of this PC is refused, as Immich would read all of it. */
 export const getImportPath = (folder) => {
@@ -669,10 +671,10 @@ export class Bridge {
     await this.#shareSingles(singles);
     const { rows: folders } = await this.#immich.query('SELECT id, "libraryId", path FROM folder WHERE "libraryId" = ANY($1::uuid[]) AND "deletedAt" IS NULL AND path = ANY($2::text[])', [
       libraryIds,
-      [...wanted.values()].map(({ path }) => path),
+      [...wanted.values()].map(({ path }) => toFolderPath(path)),
     ]);
     const target = [...wanted.values()].flatMap(({ libraryId, path, ...access }) => {
-      const folder = folders.find((other) => other.libraryId === libraryId && other.path === path);
+      const folder = folders.find((other) => other.libraryId === libraryId && other.path === toFolderPath(path));
       return folder ? [{ folderId: folder.id, ...access }] : []; // without photos there is nothing to share yet
     });
     const client = await this.#immich.connect();
@@ -714,7 +716,7 @@ export class Bridge {
         AND owner."albumId" = album.id AND owner.role = 'owner'
         AND asset.id = album_asset."assetId" AND asset."ownerId" <> owner."userId"
         AND EXISTS (SELECT 1 FROM folder_asset INNER JOIN folder ON folder.id = folder_asset."folderId"
-          WHERE folder_asset."assetId" = asset.id AND folder.path = regexp_replace(asset."originalPath", '/[^/]*$', ''))
+          WHERE folder_asset."assetId" = asset.id AND rtrim(folder.path, '/') = regexp_replace(asset."originalPath", '/[^/]*$', ''))
         AND NOT EXISTS (SELECT 1 FROM folder_asset INNER JOIN folder ON folder.id = folder_asset."folderId"
           INNER JOIN folder_user ON folder_user."folderId" = ANY(folder.ancestors)
           WHERE folder_asset."assetId" = asset.id AND folder_user."userId" = owner."userId" AND folder_user."canShare")

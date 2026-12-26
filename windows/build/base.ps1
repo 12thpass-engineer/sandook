@@ -58,6 +58,8 @@ $corrections = @(
     more = @(
       # renaming fails while any program has a file in the folder open, which often only takes a moment
       @{ from = 'if \(@rename\(\$absoluteSource, \$absoluteTarget\)\) \{'; to = 'if (\NextcloudServer\rename($$absoluteSource, $$absoluteTarget)) {' }
+      # looks for the name in the folder above, which a whole drive does not have
+      @{ from = '(public function file_exists\(string \$path\): bool \{\s*if \(\$this->caseInsensitive)\)'; to = '$1 && $$path !== '''' && $$path !== ''/'')' }
       # a copy of a folder that is in use could stay behind half finished
       @{ from = 'if \(!\$this->copy\(\$source, \$target\)\) \{'; to = "if (`$`$this->is_dir(`$`$source) && strcasecmp(substr(`$`$absoluteSource, 0, 2), substr(`$`$absoluteTarget, 0, 2)) === 0) {`n`t`t`t`treturn false;`n`t`t`t}`n`n`t`t`t`$0" }
     ) }
