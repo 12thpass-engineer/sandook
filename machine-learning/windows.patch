@@ -1,0 +1,337 @@
+diff --git a/machine-learning/immich_ml/allocator.py b/machine-learning/immich_ml/allocator.py
+index 7cb3338..efed677 100644
+--- a/machine-learning/immich_ml/allocator.py
++++ b/machine-learning/immich_ml/allocator.py
+@@ -1,6 +1,7 @@
+ import ctypes
++import sys
+ 
+-_process = ctypes.CDLL(None)
++_process = ctypes.CDLL("ucrtbase" if sys.platform == "win32" else None)
+ 
+ 
+ def release() -> None:
+@@ -8,3 +9,5 @@ def release() -> None:
+         _process.mi_collect(True)
+     elif hasattr(_process, "malloc_trim"):
+         _process.malloc_trim(0)
++    elif sys.platform == "win32":
++        _process._heapmin()
+diff --git a/machine-learning/immich_ml/config.py b/machine-learning/immich_ml/config.py
+index f07a3db..3c57721 100644
+--- a/machine-learning/immich_ml/config.py
++++ b/machine-learning/immich_ml/config.py
+@@ -7,16 +7,20 @@ from pathlib import Path
+ from socket import socket
+ from typing import Any
+ 
+-from gunicorn.arbiter import Arbiter
+ from pydantic import BaseModel, Field
+ from pydantic_settings import BaseSettings, SettingsConfigDict
+ from rich.console import Console
+ from rich.logging import RichHandler
+ from uvicorn import Server
+-from uvicorn.workers import UvicornWorker
+ 
+ from .schemas import ModelOrganization
+ 
++if sys.platform == "win32":  # gunicorn needs fork, so uvicorn serves on its own there
++    Arbiter = UvicornWorker = object
++else:
++    from gunicorn.arbiter import Arbiter
++    from uvicorn.workers import UvicornWorker
++
+ 
+ class ClipSettings(BaseModel):
+     textual: str | None = None
+diff --git a/machine-learning/immich_ml/models/base.py b/machine-learning/immich_ml/models/base.py
+index 66dc102..d95e2f6 100644
+--- a/machine-learning/immich_ml/models/base.py
++++ b/machine-learning/immich_ml/models/base.py
+@@ -1,5 +1,6 @@
+ from __future__ import annotations
+ 
++import sys
+ from abc import ABC, abstractmethod
+ from collections.abc import Hashable
+ from dataclasses import dataclass
+@@ -27,6 +28,10 @@ _IGNORED_PATTERNS: dict[ModelFormat, list[str]] = {
+ }
+ 
+ 
++class ModelMissing(RuntimeError):
++    pass
++
++
+ class InferenceModel[O: Options](ABC):
+     depends: ClassVar[list[ModelIdentity]]
+     identity: ClassVar[ModelIdentity]
+@@ -63,6 +68,8 @@ class InferenceModel[O: Options](ABC):
+     def download(self) -> None:
+         if self.cached:
+             return
++        if sys.platform == "win32":  # Sandook fetches and checks every model before the service starts
++            raise ModelMissing(f"Model '{self.model_name}' has not been fetched: {self.model_path}")
+         model_type = self.model_type.replace("-", " ")
+         log.info(f"Downloading {model_type} model '{self.model_name}' to {self.model_dir}. This may take a while.")
+         snapshot_download(
+@@ -113,6 +120,10 @@ class InferenceModel[O: Options](ABC):
+                 f"Attempted to clear cache for model '{self.model_name}', but cache directory does not exist",
+             )
+             return
++        if sys.platform == "win32":  # only what was prepared from the checked files can be damaged by the service
++            for prepared in self.cache_dir.glob("*/cpu"):
++                rmtree(prepared, ignore_errors=True)
++            return
+         if not rmtree.avoids_symlink_attacks:
+             raise RuntimeError("Attempted to clear cache, but rmtree is not safe on this platform")
+ 
+diff --git a/machine-learning/immich_ml/models/constants.py b/machine-learning/immich_ml/models/constants.py
+index c3b3a9a..d9887d1 100644
+--- a/machine-learning/immich_ml/models/constants.py
++++ b/machine-learning/immich_ml/models/constants.py
+@@ -75,6 +75,9 @@ _INSIGHTFACE_MODELS = {
+ }
+ 
+ 
++_SANDOOK_MODELS = {"sandook-faces"}
++
++
+ _PADDLE_MODELS = {
+     "PP-OCRv5_server",
+     "PP-OCRv5_mobile",
+@@ -178,4 +181,7 @@ def get_model_source(model_name: str) -> ModelSource | None:
+     if cleaned_name in _PADDLE_MODELS:
+         return ModelSource.PADDLE
+ 
++    if cleaned_name in _SANDOOK_MODELS:
++        return ModelSource.SANDOOK
++
+     return None
+diff --git a/machine-learning/immich_ml/models/facial_recognition/sandook.py b/machine-learning/immich_ml/models/facial_recognition/sandook.py
+new file mode 100644
+index 0000000..c84c99e
+--- /dev/null
++++ b/machine-learning/immich_ml/models/facial_recognition/sandook.py
+@@ -0,0 +1,122 @@
++"""
++Faces with models that may be used commercially: YuNet (MIT) finds them and AuraFace (Apache-2.0) tells them apart.
++"""
++
++from pathlib import Path
++from threading import Lock
++from typing import Any
++
++import cv2
++import numpy as np
++import onnxruntime as ort
++from numpy.typing import NDArray
++
++from immich_ml.config import settings
++from immich_ml.models.base import InferenceModel
++from immich_ml.models.transforms import decode_pil
++from immich_ml.schemas import (
++    FaceDetectionOptions,
++    FaceDetectionOutput,
++    ModelInput,
++    ModelSource,
++    ModelTask,
++    ModelType,
++    SessionNode,
++    Shape,
++)
++
++from .recognition import FaceRecognizer
++
++DETECTION_SIZE = 640  # YuNet was trained for faces of 10 to 300 pixels
++
++
++class PlainSession:
++    """A graph as its makers released it, without the rewriting that is meant for Immich's own exports."""
++
++    normalizes_input = False
++    shapes = (Shape(1),)
++    batches = (1,)
++
++    def __init__(self, path: Path) -> None:
++        options = ort.SessionOptions()
++        options.enable_cpu_mem_arena = settings.model_arena
++        options.inter_op_num_threads = 1
++        options.intra_op_num_threads = settings.model_intra_op_threads or 2
++        self._session = ort.InferenceSession(path.as_posix(), options, providers=["CPUExecutionProvider"])
++
++    def for_shape(self, shape: Shape) -> "PlainSession":
++        return self
++
++    def get_inputs(self) -> list[SessionNode]:
++        inputs: list[SessionNode] = self._session.get_inputs()
++        return inputs
++
++    def get_outputs(self) -> list[SessionNode]:
++        outputs: list[SessionNode] = self._session.get_outputs()
++        return outputs
++
++    def get_metadata(self) -> dict[str, str]:
++        return {}
++
++    def run(self, names: list[str] | None, feed: ModelInput, run_options: Any = None) -> list[NDArray[np.float32]]:
++        outputs: list[NDArray[np.float32]] = self._session.run(names, feed, run_options)
++        return outputs
++
++    def warm(self) -> None:
++        self.run(None, {self.get_inputs()[0].name: np.zeros((1, 3, 112, 112), np.float32)})
++
++
++class YuNetSession:
++    shapes = (Shape(1),)
++    batches = (1,)
++
++    def __init__(self, path: Path) -> None:
++        # from memory, as OpenCV can't open a path with letters outside the Windows code page
++        model = np.frombuffer(path.read_bytes(), np.uint8)
++        self._lock = Lock()
++        self._detector = cv2.FaceDetectorYN.create(
++            "onnx", model, np.empty(0, np.uint8), (DETECTION_SIZE, DETECTION_SIZE), nms_threshold=0.3, top_k=5000
++        )
++
++    def detect(self, image: NDArray[np.uint8], min_score: float) -> NDArray[np.float32]:
++        with self._lock:  # one detector holds the size and the score of the picture it is working on
++            self._detector.setInputSize((image.shape[1], image.shape[0]))
++            self._detector.setScoreThreshold(min_score)
++            _, faces = self._detector.detect(image)
++        return np.empty((0, 15), np.float32) if faces is None else faces
++
++    def warm(self) -> None:
++        self.detect(np.zeros((DETECTION_SIZE, DETECTION_SIZE, 3), np.uint8), 0.9)
++
++
++class SandookFaceDetector(InferenceModel[FaceDetectionOptions]):
++    depends = []
++    identity = (ModelType.DETECTION, ModelTask.FACIAL_RECOGNITION)
++    sources = (ModelSource.SANDOOK,)
++
++    def _load(self) -> Any:
++        return YuNetSession(self.model_path)
++
++    def _predict(self, inputs: Any, options: FaceDetectionOptions) -> FaceDetectionOutput:
++        image = np.asarray(decode_pil(inputs))
++        height, width = image.shape[:2]
++        scale = min(1.0, DETECTION_SIZE / max(height, width))
++        size = max(1, round(width * scale)), max(1, round(height * scale))
++        small = cv2.resize(image, size, interpolation=cv2.INTER_AREA)
++        faces = self.session.detect(cv2.cvtColor(small, cv2.COLOR_RGB2BGR), options.min_score)
++        # each row: x, y, width, height, five points in the order the alignment expects, score
++        ratio = np.array([width / size[0], height / size[1]], np.float32)
++        corners = np.concatenate([faces[:, :2] * ratio, (faces[:, :2] + faces[:, 2:4]) * ratio], axis=1)
++        limits = np.array([width, height, width, height], np.float32)
++        return {
++            "boxes": np.clip(corners, 0, limits).round().astype(np.float32),
++            "scores": faces[:, 14].astype(np.float32),
++            "landmarks": (faces[:, 4:14].reshape(-1, 5, 2) * ratio).astype(np.float32),
++        }
++
++
++class SandookFaceRecognizer(FaceRecognizer):
++    sources = (ModelSource.SANDOOK,)
++
++    def _load(self) -> Any:
++        return PlainSession(self.model_path)
+diff --git a/machine-learning/immich_ml/pipeline.py b/machine-learning/immich_ml/pipeline.py
+index a970723..08c7904 100644
+--- a/machine-learning/immich_ml/pipeline.py
++++ b/machine-learning/immich_ml/pipeline.py
+@@ -10,6 +10,7 @@ from .models.clip.visual import OpenClipVisualEncoder
+ from .models.constants import get_model_source
+ from .models.facial_recognition.detection import FaceDetector
+ from .models.facial_recognition.recognition import FaceRecognizer
++from .models.facial_recognition.sandook import SandookFaceDetector, SandookFaceRecognizer
+ from .models.ocr.detection import TextDetector
+ from .models.ocr.recognition import TextRecognizer
+ from .schemas import (
+@@ -76,9 +77,11 @@ class PipelineRequest:
+         if (text := self.clip.textual) is not None:
+             yield text.entry(textual(text.model_name))
+         if (detection := self.facial_recognition.detection) is not None:
+-            yield detection.entry(FaceDetector)
++            is_sandook = get_model_source(detection.model_name) == ModelSource.SANDOOK
++            yield detection.entry(SandookFaceDetector if is_sandook else FaceDetector)
+         if (recognition := self.facial_recognition.recognition) is not None:
+-            yield recognition.entry(FaceRecognizer)
++            is_sandook = get_model_source(recognition.model_name) == ModelSource.SANDOOK
++            yield recognition.entry(SandookFaceRecognizer if is_sandook else FaceRecognizer)
+         if (boxes := self.ocr.detection) is not None:
+             yield boxes.entry(TextDetector)
+         if (reading := self.ocr.recognition) is not None:
+diff --git a/machine-learning/immich_ml/schemas.py b/machine-learning/immich_ml/schemas.py
+index 2364d7c..26a88ac 100644
+--- a/machine-learning/immich_ml/schemas.py
++++ b/machine-learning/immich_ml/schemas.py
+@@ -44,6 +44,7 @@ class ModelSource(StrEnum):
+     MCLIP = "mclip"
+     OPENCLIP = "openclip"
+     PADDLE = "paddle"
++    SANDOOK = "sandook"
+ 
+ 
+ class ModelOrganization(StrEnum):
+diff --git a/machine-learning/immich_ml/sessions/ort.py b/machine-learning/immich_ml/sessions/ort.py
+index 8f96a29..ea4b110 100644
+--- a/machine-learning/immich_ml/sessions/ort.py
++++ b/machine-learning/immich_ml/sessions/ort.py
+@@ -287,7 +287,7 @@ def _cpu() -> str:
+     try:
+         cpuinfo = Path("/proc/cpuinfo").read_text()
+     except OSError:
+-        return platform.machine()
++        return f"{platform.machine()} {platform.processor()}"  # Windows names family, model and stepping
+     return next(line for line in cpuinfo.splitlines() if line.startswith(("flags", "Features")))
+ 
+ 
+diff --git a/machine-learning/immich_ml/sessions/prepare.py b/machine-learning/immich_ml/sessions/prepare.py
+index d2f974d..84b0371 100644
+--- a/machine-learning/immich_ml/sessions/prepare.py
++++ b/machine-learning/immich_ml/sessions/prepare.py
+@@ -1,9 +1,8 @@
+-import fcntl
+ import pickle
+ import sys
+ from pathlib import Path
+ from shutil import rmtree
+-from typing import Any
++from typing import Any, TextIO
+ 
+ import onnx
+ from google.protobuf.message import DecodeError
+@@ -14,11 +13,31 @@ from onnxruntime.capi.onnxruntime_pybind11_state import InvalidProtobuf, NoSuchF
+ from ..config import settings
+ from .ort import UNREADABLE, GraphSpec, Manifest, fresh
+ 
++if sys.platform == "win32":
++    import msvcrt
++
++    import onnxruntime
++
++    onnxruntime.set_default_logger_severity(3)  # its warning about this very file would be UTF-16 in the log
++
++    def lock_file(file: TextIO) -> None:
++        while True:
++            try:
++                return msvcrt.locking(file.fileno(), msvcrt.LK_LOCK, 1)
++            except OSError:  # it gives up after ten seconds
++                continue
++
++else:
++    import fcntl
++
++    def lock_file(file: TextIO) -> None:
++        fcntl.flock(file, fcntl.LOCK_EX)
++
+ 
+ def main() -> None:
+     spec: GraphSpec = pickle.loads(sys.stdin.buffer.read())
+     with spec.model_path.with_suffix(".lock").open("w") as lock:
+-        fcntl.flock(lock, fcntl.LOCK_EX)  # several workers may want the same graph
++        lock_file(lock)  # several workers may want the same graph
+         if fresh(spec) is None:
+             try:
+                 prepare(spec)

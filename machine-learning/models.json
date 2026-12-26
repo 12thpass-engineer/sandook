@@ -1,0 +1,128 @@
+{
+  "ViT-B-32-SigLIP2-256__webli": {
+    "license": "Apache-2.0",
+    "source": "https://huggingface.co/timm/ViT-B-32-SigLIP2-256",
+    "files": [
+      {
+        "path": "clip/ViT-B-32-SigLIP2-256__webli/v2/config.json",
+        "url": "https://huggingface.co/immich-app/ViT-B-32-SigLIP2-256__webli/resolve/6308d85d629fa25b6e6833f499dbad3b5e798378/config.json",
+        "size": 551,
+        "sha256": "13fcc60dc967de86aa8dd831f3d9c65b92ccfa87997f448fad08b0d1fad2b11f"
+      },
+      {
+        "path": "clip/ViT-B-32-SigLIP2-256__webli/v2/visual/preprocess_cfg.json",
+        "url": "https://huggingface.co/immich-app/ViT-B-32-SigLIP2-256__webli/resolve/6308d85d629fa25b6e6833f499dbad3b5e798378/visual/preprocess_cfg.json",
+        "size": 154,
+        "sha256": "05d19a2078cf0e1a23807f96d4c2ca4efdda6e95846b87ae2e66dbf554fabf02"
+      },
+      {
+        "path": "clip/ViT-B-32-SigLIP2-256__webli/v2/visual/model.onnx",
+        "url": "https://huggingface.co/immich-app/ViT-B-32-SigLIP2-256__webli/resolve/6308d85d629fa25b6e6833f499dbad3b5e798378/visual/model.onnx",
+        "size": 155729,
+        "sha256": "a006d82f2423e8c7d3bf148b796bfca87e929b756a07a1685ef10a929e022cff"
+      },
+      {
+        "path": "clip/ViT-B-32-SigLIP2-256__webli/v2/visual/model.safetensors",
+        "url": "https://huggingface.co/immich-app/ViT-B-32-SigLIP2-256__webli/resolve/6308d85d629fa25b6e6833f499dbad3b5e798378/visual/model.safetensors",
+        "size": 375862360,
+        "sha256": "70c776af47ea8247f94f30cac63aadb8ebfe8bc563f8eb47a16bf6e8780fc5b1"
+      },
+      {
+        "path": "clip/ViT-B-32-SigLIP2-256__webli/v2/textual/tokenizer_config.json",
+        "url": "https://huggingface.co/immich-app/ViT-B-32-SigLIP2-256__webli/resolve/6308d85d629fa25b6e6833f499dbad3b5e798378/textual/tokenizer_config.json",
+        "size": 490,
+        "sha256": "df44f98404f4e43accdb41dcb18b459fa6e0b9d7f42b93e6e0dbdd92e753c28e"
+      },
+      {
+        "path": "clip/ViT-B-32-SigLIP2-256__webli/v2/textual/tokenizer.json",
+        "url": "https://huggingface.co/immich-app/ViT-B-32-SigLIP2-256__webli/resolve/6308d85d629fa25b6e6833f499dbad3b5e798378/textual/tokenizer.json",
+        "size": 34362884,
+        "sha256": "2b35cc56fa15e8edef437bbd3943a7bce4441d5d765d5d35b3d1770ba0d22b44"
+      },
+      {
+        "path": "clip/ViT-B-32-SigLIP2-256__webli/v2/textual/model.onnx",
+        "url": "https://huggingface.co/immich-app/ViT-B-32-SigLIP2-256__webli/resolve/6308d85d629fa25b6e6833f499dbad3b5e798378/textual/model.onnx",
+        "size": 131188,
+        "sha256": "2b17d14b712edddf3859f96c4b29b0c14bf1025001c294219c14546b0c1378b0"
+      },
+      {
+        "path": "clip/ViT-B-32-SigLIP2-256__webli/v2/textual/model.safetensors",
+        "url": "https://huggingface.co/immich-app/ViT-B-32-SigLIP2-256__webli/resolve/6308d85d629fa25b6e6833f499dbad3b5e798378/textual/model.safetensors",
+        "size": 736014408,
+        "sha256": "fa4905ef40762244b9c030edec7a64dd8ecc478385e1ee90f38fdd5b729a567d"
+      }
+    ]
+  },
+  "ViT-B-16-SigLIP2__webli": {
+    "license": "Apache-2.0",
+    "source": "https://huggingface.co/timm/ViT-B-16-SigLIP2",
+    "files": [
+      {
+        "path": "clip/ViT-B-16-SigLIP2__webli/v2/config.json",
+        "url": "https://huggingface.co/immich-app/ViT-B-16-SigLIP2__webli/resolve/81999505043a05dbc3ff4c6ba9932d93a15216a4/config.json",
+        "size": 547,
+        "sha256": "a33af509278a65855fd6b4fd8a17ed1b1e3482ff5d438c3fc43b07d4999e01b5"
+      },
+      {
+        "path": "clip/ViT-B-16-SigLIP2__webli/v2/visual/preprocess_cfg.json",
+        "url": "https://huggingface.co/immich-app/ViT-B-16-SigLIP2__webli/resolve/81999505043a05dbc3ff4c6ba9932d93a15216a4/visual/preprocess_cfg.json",
+        "size": 154,
+        "sha256": "d78a80d49dca4e62d17f802a685d67d821f7102844cb89f65a0bb1a5d0601f43"
+      },
+      {
+        "path": "clip/ViT-B-16-SigLIP2__webli/v2/visual/model.onnx",
+        "url": "https://huggingface.co/immich-app/ViT-B-16-SigLIP2__webli/resolve/81999505043a05dbc3ff4c6ba9932d93a15216a4/visual/model.onnx",
+        "size": 155943,
+        "sha256": "896c732bf4aa73cb5c655e18130d4b8280a91ebc6a6ab534da25101ae5700bd1"
+      },
+      {
+        "path": "clip/ViT-B-16-SigLIP2__webli/v2/visual/model.safetensors",
+        "url": "https://huggingface.co/immich-app/ViT-B-16-SigLIP2__webli/resolve/81999505043a05dbc3ff4c6ba9932d93a15216a4/visual/model.safetensors",
+        "size": 369189984,
+        "sha256": "8e3c06eeed62b02abc94b097e8ef8cb0c4e36683a66fbd11506113e5b1b15e4a"
+      },
+      {
+        "path": "clip/ViT-B-16-SigLIP2__webli/v2/textual/tokenizer_config.json",
+        "url": "https://huggingface.co/immich-app/ViT-B-16-SigLIP2__webli/resolve/81999505043a05dbc3ff4c6ba9932d93a15216a4/textual/tokenizer_config.json",
+        "size": 490,
+        "sha256": "df44f98404f4e43accdb41dcb18b459fa6e0b9d7f42b93e6e0dbdd92e753c28e"
+      },
+      {
+        "path": "clip/ViT-B-16-SigLIP2__webli/v2/textual/tokenizer.json",
+        "url": "https://huggingface.co/immich-app/ViT-B-16-SigLIP2__webli/resolve/81999505043a05dbc3ff4c6ba9932d93a15216a4/textual/tokenizer.json",
+        "size": 34362884,
+        "sha256": "2b35cc56fa15e8edef437bbd3943a7bce4441d5d765d5d35b3d1770ba0d22b44"
+      },
+      {
+        "path": "clip/ViT-B-16-SigLIP2__webli/v2/textual/model.onnx",
+        "url": "https://huggingface.co/immich-app/ViT-B-16-SigLIP2__webli/resolve/81999505043a05dbc3ff4c6ba9932d93a15216a4/textual/model.onnx",
+        "size": 131188,
+        "sha256": "2b17d14b712edddf3859f96c4b29b0c14bf1025001c294219c14546b0c1378b0"
+      },
+      {
+        "path": "clip/ViT-B-16-SigLIP2__webli/v2/textual/model.safetensors",
+        "url": "https://huggingface.co/immich-app/ViT-B-16-SigLIP2__webli/resolve/81999505043a05dbc3ff4c6ba9932d93a15216a4/textual/model.safetensors",
+        "size": 736014408,
+        "sha256": "747e4158b23018a8aa208e91b5e4d69d7823c549f7f41ea5f4d5a1a68778981c"
+      }
+    ]
+  },
+  "sandook-faces": {
+    "license": "MIT (YuNet), Apache-2.0 (AuraFace)",
+    "source": "https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet and https://huggingface.co/fal/AuraFace-v1",
+    "files": [
+      {
+        "path": "facial-recognition/sandook-faces/v2/detection/model.onnx",
+        "url": "https://huggingface.co/opencv/face_detection_yunet/resolve/3cc26e7f1014a5ee5d74a42acee58bafc9d0a310/face_detection_yunet_2023mar.onnx",
+        "size": 232589,
+        "sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
+      },
+      {
+        "path": "facial-recognition/sandook-faces/v2/recognition/model.onnx",
+        "url": "https://huggingface.co/fal/AuraFace-v1/resolve/af6d057c9b0ec4071d4c49c80e3539258798b609/glintr100.onnx",
+        "size": 260694151,
+        "sha256": "a7933ea5330113b01c9b60351d8f4c33003f145d8470ac5f0e52ee2effe25c60"
+      }
+    ]
+  }
+}

@@ -1,0 +1,195 @@
+name: Machine learning
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [machine-learning]
+    paths: ['machine-learning/**', '.github/workflows/machine-learning.yml']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: pwsh
+
+env:
+  IMMICH_ARTIFACT: '17848126361'
+  IMMICH_COMMIT: 5b43029af2a0ebbacbb15197eaf5b8b9a955d51c
+
+jobs:
+  pictures:
+    name: Get the free pictures
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: pictures
+        with:
+          path: pictures
+          key: pictures-${{ hashFiles('machine-learning/test/pictures.json') }}
+          enableCrossOsArchive: true
+      - name: Download
+        if: steps.pictures.outputs.cache-hit != 'true'
+        run: node machine-learning/test/get-pictures.mjs pictures
+
+  build:
+    name: Build
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Keep line endings as they are
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: 12thpassengineer/immich
+          ref: ${{ env.IMMICH_COMMIT }}
+          path: parts/immich
+          sparse-checkout: machine-learning
+          persist-credentials: false
+      - name: Build
+        run: machine-learning/build.ps1 -Immich parts/immich -Output parts/pack
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: machine-learning
+          path: parts/pack
+          include-hidden-files: true
+          retention-days: 30
+
+  service:
+    name: Service with ${{ matrix.model }}
+    needs: [pictures, build]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [ViT-B-32-SigLIP2-256__webli, ViT-B-16-SigLIP2__webli]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: pictures
+          key: pictures-${{ hashFiles('machine-learning/test/pictures.json') }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: machine-learning
+          path: ${{ runner.temp }}/संदूक and more/pack
+      - name: Fetch and check the models
+        run: |
+          $began = Get-Date
+          & "$env:RUNNER_TEMP\संदूक and more\pack\python\python.exe" -X utf8 -m sandook_ml fetch --models "$env:RUNNER_TEMP\मेरे models" --model "$env:MODEL" --model sandook-faces | Select-Object -Last 3
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "took $([int]((Get-Date) - $began).TotalSeconds) s"
+        env:
+          MODEL: ${{ matrix.model }}
+      - name: Use the service
+        timeout-minutes: 15
+        run: |
+          $pack = "$env:RUNNER_TEMP\संदूक and more\pack"
+          & "$pack\python\python.exe" -X utf8 machine-learning/test/service.py $pack "$env:RUNNER_TEMP\मेरे models" pictures $env:MODEL
+        env:
+          MODEL: ${{ matrix.model }}
+
+  server:
+    name: Get Immich with Sandook's changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: # the cache is only found from the same place it was made in
+      image: ghcr.io/immich-app/base-server-dev:202612190043@sha256:e71d7c0dd51e25069d7b295b698bd5a91156df4d917250debb42790c6c459d5b
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: sandook
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: parts/server.tar
+          key: server-${{ env.IMMICH_COMMIT }}-${{ hashFiles('sandook/immich/**') }}
+          enableCrossOsArchive: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server
+          path: parts/server.tar
+          if-no-files-found: warn
+          retention-days: 7
+
+  immich:
+    name: Through Immich
+    needs: [pictures, build, server]
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      MODEL: ViT-B-32-SigLIP2-256__webli
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: pictures
+          key: pictures-${{ hashFiles('machine-learning/test/pictures.json') }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: app
+        with:
+          path: parts/immich.zip
+          key: immich-${{ env.IMMICH_ARTIFACT }}
+          enableCrossOsArchive: true
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        continue-on-error: true
+        with:
+          name: server
+          path: parts
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: machine-learning
+          path: ${{ runner.temp }}/pack
+      - name: Install Immich and fetch the models
+        timeout-minutes: 15
+        run: |
+          if (-not (Test-Path parts\immich.zip)) {
+            New-Item -ItemType Directory -Force parts | Out-Null
+            cmd /c "gh api repos/12thpassengineer/immich/actions/artifacts/$env:IMMICH_ARTIFACT/zip > parts\immich.zip"
+          }
+          Expand-Archive parts\immich.zip parts\immich
+          $setup = (Get-ChildItem parts\immich -Recurse -Filter *.exe | Select-Object -First 1).FullName
+          Start-Process $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait
+          $server = "$env:LOCALAPPDATA\Programs\Immich\server"
+          if (Test-Path parts\server.tar) {
+            Remove-Item "$server\dist" -Recurse
+            tar -xf parts\server.tar -C $server
+            "Immich has Sandook's changes"
+          } else { "Immich without Sandook's changes" }
+          & "$env:RUNNER_TEMP\pack\python\python.exe" -X utf8 -m sandook_ml fetch --models "$env:RUNNER_TEMP\models" | Select-Object -Last 1
+          exit $LASTEXITCODE
+      - name: Search and people
+        timeout-minutes: 20
+        run: node machine-learning/test/immich.mjs "$env:LOCALAPPDATA\Programs\Immich" "$env:RUNNER_TEMP\pack" "$env:RUNNER_TEMP\models" pictures "$env:RUNNER_TEMP\work" $env:MODEL
+      - name: Show logs
+        if: failure()
+        run: |
+          Get-ChildItem "$env:RUNNER_TEMP\work" -Recurse -Include *.log -ErrorAction SilentlyContinue | ForEach-Object {
+            "===== $($_.Name)"
+            Get-Content $_ | Where-Object { $_ -notmatch 'RouterExplorer|RoutesResolver' } | Select-Object -Last 60
+          }
