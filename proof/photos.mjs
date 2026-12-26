@@ -301,6 +301,7 @@ await step('folders can be renamed and deleted again and again while their photo
     return `${name}: ${onDisk.length} files on the disk, ${listed.length} listed, ${rows[0].known} known, ${rows[0].inside} of them inside it. First listed: ${String(listed).slice(0, 80)}`;
   };
   note(await countBoth());
+  assert.equal((await asha.list(`/${name}`)).length, 200, 'every file is in its folder');
   for (let count = 0; count < 6; count++) {
     await sleep(700);
     const startedAt = Date.now();
@@ -531,6 +532,15 @@ await step('turning off an account or signing out closes the photos too', async 
   await nextcloud.me.ocs('PUT', '/cloud/users/asha/disable');
   const { ms } = await until('the photos to close', async () => !(await ashaPhotos.canSee(id)), 15);
   note(`a disabled account lost its photos after ${ms} ms`);
+});
+
+await step('Nextcloud\'s own list of files is sound', async () => {
+  const pool = new modules.pg.Pool(nextcloud.connection.database);
+  const { rows } = await pool.query(`
+    SELECT cache.path FROM oc_filecache AS cache LEFT JOIN oc_filecache AS folder ON folder.fileid = cache.parent
+    WHERE cache.path <> '' AND (folder.fileid IS NULL OR folder.storage <> cache.storage OR folder.path <> coalesce(substring(cache.path from '^(.*)/[^/]*$'), ''))`);
+  await pool.end();
+  assert.deepEqual(rows.map(({ path: file }) => file), [], 'every file and folder is inside the right folder');
 });
 
 await step('the originals are untouched', async () => {

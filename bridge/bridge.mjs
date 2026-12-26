@@ -27,8 +27,10 @@ const SETTINGS = ['ffmpeg', 'image', 'nightlyTasks', 'job'];
 /** Marks the hidden albums that carry photos shared without their folder. */
 export const SHARED_ALBUM = 'sandook:shared';
 
+// The list of changes has no numbers of its own. Nextcloud asks the database for the last number it gave out right after
+// adding a file, and a number given out by a trigger in between would be taken for that of the file.
 const TABLES = `
-  CREATE TABLE IF NOT EXISTS sandook_changes (id bigserial PRIMARY KEY, fileid bigint NOT NULL);
+  CREATE TABLE IF NOT EXISTS sandook_changes (fileid bigint NOT NULL);
   CREATE TABLE IF NOT EXISTS sandook_files (
     fileid bigint PRIMARY KEY,
     path text,
@@ -318,7 +320,7 @@ export class Bridge {
     try {
       await client.query('BEGIN');
       const { rows: changes } = await client.query(
-        'DELETE FROM sandook_changes WHERE id IN (SELECT id FROM sandook_changes ORDER BY id LIMIT $1) RETURNING fileid',
+        'DELETE FROM sandook_changes WHERE ctid = ANY(ARRAY(SELECT ctid FROM sandook_changes LIMIT $1)) RETURNING fileid',
         [BATCH],
       );
       if (changes.length === 0) {
