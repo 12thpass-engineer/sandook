@@ -51,6 +51,8 @@ $corrections = @(
   # goes up through folders with dirname(), see below
   @{ class = 'OC\Files\SetupManager'; file = 'lib/private/Files/SetupManager.php'; from = '(?m)^use function dirname;\n'; to = '' }
   @{ class = 'OCA\Files_External\Controller\ApiController'; file = 'apps/files_external/lib/Controller/ApiController.php'; from = '\\dirname\('; to = 'dirname(' }
+  # leaves out the settings pages a home doesn't need, see runtime/php/windows.php
+  @{ class = 'OCA\Settings\Controller\CommonSettingsTrait'; file = 'apps/settings/lib/Controller/CommonSettingsTrait.php'; from = 'foreach \(\$prioritizedSections as \$section\) \{'; to = "`$0`n`t`t`t`tif (!in_array(`$section->getID(), \NextcloudServer\SETTINGS_PAGES[`$type] ?? [], true)) {`n`t`t`t`t`tcontinue;`n`t`t`t`t}" }
   # a full path starts with a drive here
   @{ class = 'OC_Util'; file = 'lib/private/legacy/OC_Util.php'; from = '\$dataDirectory\[0\] !== ''/'''; to = "preg_match('#^[A-Za-z]:/#', `$dataDirectory) !== 1" }
   # moves between folders by treating the whole computer as one folder named "/", which has no place for drives

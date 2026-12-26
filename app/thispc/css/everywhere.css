@@ -5,3 +5,10 @@ li:has(> * > a[href$="/settings/apps"]),
 a[href$="/settings/apps"] {
 	display: none !important;
 }
+
+/* The same folders again in another way. */
+[data-cy-files-navigation-item="personal"],
+[data-cy-files-navigation-item="folders"],
+[data-cy-files-navigation-item="extstoragemounts"] {
+	display: none !important;
+}

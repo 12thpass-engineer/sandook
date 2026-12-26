@@ -14,6 +14,7 @@ import { ConnectedFolders } from './connected.mjs';
 import { diagnose, formatReport } from './diagnose.mjs';
 import { analyseFolder, findConnectedFolderProblem, findMediaLocationProblem, getDrive, isInside } from './folders.mjs';
 import { getGraphicsEnv, testGraphics } from './graphics.mjs';
+import { getHttpsFiles, makeCertificate, needsRenewal, useBoughtCertificate } from './https.mjs';
 import { Home, allowUser, copyChecked, getSystemFolder, hasLibrary, measureFolder } from './home.mjs';
 import { assess, pickGraphics, planResources, resolveResources, suggestLocation } from './machine.mjs';
 import { SignInRequired } from './php.mjs';
@@ -99,7 +100,7 @@ const vault = new Vault({
 const getContent = () => (vault.isOpen ? path.join(vault.root, 'Sandook') : settings.values.mediaLocation);
 
 // What moves in or out when the vault is turned on or off. This app's settings stay outside, as they open it.
-const CONTENT = ['data', 'photos', 'backups', ...['config', 'sessions', 'database', 'jobs'].map((name) => path.join('system', name))];
+const CONTENT = ['data', 'photos', 'backups', ...['config', 'sessions', 'database', 'jobs', 'https'].map((name) => path.join('system', name))];
 const LEFTOVERS = [
   ...['temporary', 'web'],
   ...['nextcloud', 'php', 'web', 'web-start', 'workers', 'chat', 'cache', 'jobs', 'photos', 'recognition', 'database', 'database-start'].flatMap((name) => [`logs/${name}.log`, `logs/${name}.log.old`]),
@@ -364,12 +365,44 @@ const getCountry = async () => {
   return stdout.match(/REG_SZ\s+([A-Z]{2})\s*$/)?.[1];
 };
 
+const getPort = (port) => (port === 443 ? '' : `:${port}`);
+
+/** The addresses for phones and other computers. */
+const getUrl = (address) => {
+  const { https, port } = settings.values;
+  return https.mode === 'off' ? `http://${address}:${port}` : `https://${address}${getPort(https.port)}`;
+};
+
+/** A name in a certificate can stand for many, such as *.example.com, which is no address by itself. */
+const getBoughtName = ({ names }) => names.find((name) => !name.startsWith('*.')) ?? names[0].replace('*', 'sandook');
+
+/** What the web server needs for the secure connection. A certificate made here is renewed before it ends. */
+const getHttps = async () => {
+  const { https } = settings.values;
+  if (https.mode === 'off') {
+    return;
+  }
+  const folder = services.folders.https;
+  const files = getHttpsFiles(folder);
+  if (https.mode === 'own' && needsRenewal({ folder, expiresAt: https.expiresAt })) {
+    const made = await makeCertificate({ php: services.php, folder, names: getHosts() });
+    await settings.update({ https: { ...https, ...made } });
+  } else if (!existsSync(files.certificate) || !existsSync(files.key)) {
+    console.error('The certificate is missing, so Sandook starts without the secure connection.');
+    return;
+  }
+  const { mode, port, names } = settings.values.https;
+  return { ...files, port, name: mode === 'bought' ? getBoughtName({ names }) : names[0], isBought: mode === 'bought' };
+};
+
 const getAddresses = () =>
   Object.entries(networkInterfaces())
     .filter(([name]) => !/loopback|vethernet|virtualbox|vmware|wsl|bluetooth/i.test(name))
     .flatMap(([name, addresses]) => addresses.map((address) => ({ name, ...address })))
     .filter(({ family, internal, address }) => family === 'IPv4' && !internal && !address.startsWith('169.254.'))
-    .map(({ name, address }) => ({ name, url: `http://${address}:${settings.values.port}` }));
+    .map(({ name, address }) => ({ name, url: getUrl(address) }))
+    .slice(0, settings.values.https.mode === 'bought' ? 0 : undefined)
+    .concat(settings.values.https.mode === 'bought' ? [{ name: 'Your website name', url: getUrl(getBoughtName(settings.values.https)) }] : []);
 
 /** Nextcloud only answers to names it knows. The addresses of a PC change when it joins another network. */
 const getHosts = () => {
@@ -378,7 +411,8 @@ const getHosts = () => {
     .flat()
     .filter(({ family, internal }) => family === 'IPv4' && !internal)
     .map(({ address }) => address);
-  return [name, `${name}.local`, ...addresses.toSorted()];
+  const { https } = settings.values;
+  return [name, `${name}.local`, ...addresses.toSorted(), ...(https.mode === 'bought' ? https.names : [])];
 };
 
 /** Notices when Nextcloud locks everyone out while it runs, and opens it again. */
@@ -441,6 +475,7 @@ const start = async ({ isRepairWanted = false } = {}) => {
     policyFile: settings.photoPolicyFile,
     isRecognitionOn: settings.values.isRecognitionOn,
     photoEnv: getGraphicsEnv(chosen, graphics),
+    getHttps,
     apps: bundle.allApps,
     isRepairWanted,
     isPrepared: preparedVersion === bundle.release && !isRepairWanted,
@@ -681,6 +716,35 @@ const methods = {
     connected.stopReading();
     await services.stop();
     await start({ isRepairWanted: true });
+  },
+
+  getHttps: () => {
+    const { mode, expiresAt } = settings.values.https;
+    return { mode, expiresAt, urls: getAddresses().map(({ url }) => url) };
+  },
+
+  setHttps: async ({ mode, files = [] }) => {
+    requireAdmin();
+    if (!['off', 'own', 'bought'].includes(mode)) {
+      throw new Error('Choose one of the three.');
+    }
+    const before = settings.values.https;
+    const folder = services.folders.https;
+    let https = { mode };
+    if (mode === 'bought') {
+      https = { mode, ...(await useBoughtCertificate({ files, folder })) };
+    } else if (mode === 'own') {
+      https = { mode, ...(await makeCertificate({ php: services.php, folder, names: getHosts() })) };
+    }
+    if (mode !== 'off') {
+      let port = before.port ?? 443;
+      while (before.mode === 'off' && !(await isPortFree(port))) {
+        port = port === 443 ? 8443 : port + 1;
+      }
+      https.port = port;
+    }
+    await settings.update({ https });
+    await methods.restart();
   },
 
   diagnose: () => findProblems(),

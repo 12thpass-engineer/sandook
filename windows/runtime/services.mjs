@@ -125,6 +125,7 @@ export class Services {
       jobs: path.join(system, 'jobs'),
       logs: path.join(system, 'logs'),
       web: path.join(system, 'web'),
+      https: path.join(system, 'https'),
       temporary: path.join(system, 'temporary'),
     };
   }
@@ -364,6 +365,10 @@ export class Services {
   async #startWeb(signal) {
     const { port, version } = this.#config;
     this.#setState('starting', 'Starting Sandook');
+    const https = await this.#config.getHttps();
+    if (https && !(await isPortFree(https.port))) {
+      throw new Error(`Another program is using port ${https.port}, which the secure connection needs. Close it, or restart this PC, then try again.`);
+    }
     const { plan, secrets, policyFile, photoEnv } = this.#config;
     // Work that waits here is still there after a restart.
     this.#jobs = await this.#startQueue(signal, { name: 'jobs', folder: this.#folders.jobs, settings: ['appendonly yes', 'maxmemory-policy noeviction'] });
@@ -389,7 +394,7 @@ export class Services {
     // One after the other, see workers.mjs.
     this.#workers = await this.#startWorkers('workers', plan.workers, signal);
     this.#chatWorkers = await this.#startWorkers('chat', plan.chatWorkers, signal);
-    this.#server = await this.#startServer();
+    this.#server = await this.#startServer(https);
     await Promise.all([
       this.#waitForServer(port, version, signal),
       this.photos.waitForServer({ port: this.#ports.photos, server: this.#photoServer, signal, log: path.join(this.#folders.logs, 'photos.log') }),
@@ -695,7 +700,11 @@ export class Services {
       apps_paths: [{ path: toForwardSlashes(path.join(this.#app, 'nextcloud', 'apps')), url: '/apps', writable: false }],
       sandook: { url: `http://127.0.0.1:${this.#ports.bridge}`, secret: this.#bridgeSecret },
       forbidden_filename_extensions: ['.filepart', '.part', ...PROGRAMS.map((ending) => `.${ending}`)],
-      defaultapp: 'sandook,files',      'memcache.local': '\\OC\\Memcache\\Redis',
+      defaultapp: 'sandook,files',
+      knowledgebaseenabled: false,
+      // It would send an email, which a home server can't. The admin sets a new password on the Accounts page.
+      lost_password_link: 'disabled',
+      'memcache.local': '\\OC\\Memcache\\Redis',
       'memcache.distributed': '\\OC\\Memcache\\Redis',
       'memcache.locking': '\\OC\\Memcache\\Redis',
       redis: { host: '127.0.0.1', port: this.#queue.port, password: this.#secrets.queuePassword },
@@ -748,7 +757,7 @@ export class Services {
     });
   }
 
-  async #startServer() {
+  async #startServer(https) {
     const file = path.join(this.#folders.web, 'Caddyfile');
     await writeWhole(
       file,
@@ -760,6 +769,7 @@ export class Services {
         photoPort: this.#ports.photos,
         logFile: path.join(this.#folders.logs, 'web.log'),
         storageFolder: this.#folders.web,
+        https,
       }),
     );
     return this.#spawnLogged('web-start', path.join(this.#app, 'caddy', 'caddy.exe'), ['run', '--config', file, '--adapter', 'caddyfile'], {
