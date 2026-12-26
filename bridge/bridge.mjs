@@ -324,7 +324,11 @@ export class Bridge {
     const sources = await this.#getSources();
     for (const { storage, uid, ownerId, root, inside } of sources) {
       const folder = joinPath(root, inside);
-      if (known.some((library) => library.storage === storage) || !existsSync(folder)) {
+      const same = known.find((library) => library.storage === storage);
+      if (same && same.root !== root && existsSync(folder)) {
+        await this.#moveLibrary(same, { root, folder });
+      }
+      if (same || !existsSync(folder)) {
         continue;
       }
       const importPath = getImportPath(folder);
@@ -342,6 +346,46 @@ export class Bridge {
       await this.#callAsAdmin('DELETE', `/libraries/${id}`);
       await this.#nextcloud.query('DELETE FROM sandook_libraries WHERE storage = $1', [storage]);
     }
+  }
+
+  /**
+   * Everything is in another place now, because the vault was turned on or off or the drive has another letter. The
+   * photos are the same, so only their paths change. If this is interrupted, it does the rest the next time.
+   */
+  async #moveLibrary({ storage, library_id: id, root: before }, { root, folder }) {
+    this.#log(`bridge: the files of a library moved, updating their paths`);
+    await this.#callAsAdmin('PUT', `/libraries/${id}`, { importPaths: [getImportPath(folder)] });
+    const old = `${before}/`;
+    const client = await this.#immich.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `UPDATE asset_file SET path = $3 || substr(asset_file.path, length($2) + 1) FROM asset
+        WHERE asset.id = asset_file."assetId" AND asset."libraryId" = $1 AND starts_with(asset_file.path, $2)`,
+        [id, old, `${root}/`],
+      );
+      await client.query('UPDATE folder SET path = $3 || substr(path, length($2) + 1) WHERE "libraryId" = $1 AND starts_with(path, $2)', [id, old, `${root}/`]);
+      for (;;) {
+        const { rows } = await client.query('SELECT id, "originalPath" AS path FROM asset WHERE "libraryId" = $1 AND starts_with("originalPath", $2) LIMIT $3', [id, old, BATCH]);
+        if (rows.length === 0) {
+          break;
+        }
+        const paths = rows.map(({ path }) => `${root}/${path.slice(old.length)}`);
+        await client.query(
+          `UPDATE asset SET "originalPath" = target.path, checksum = decode(target.checksum, 'hex')
+          FROM unnest($1::uuid[], $2::text[], $3::text[]) AS target(id, path, checksum) WHERE asset.id = target.id`,
+          [rows.map((row) => row.id), paths, paths.map((path) => getChecksum(path).toString('hex'))],
+        );
+      }
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+    await this.#nextcloud.query('UPDATE sandook_files SET path = $2 || substr(path, length($1) + 1) WHERE starts_with(path, $1)', [old, `${root}/`]);
+    await this.#nextcloud.query('UPDATE sandook_libraries SET root = $2 WHERE storage = $1', [storage, root]);
   }
 
   // files

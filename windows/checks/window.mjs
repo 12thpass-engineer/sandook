@@ -1,4 +1,4 @@
-// Uses the real NextcloudServer.exe: its window, the Windows folder picker, the limits, the tray, the startup entry, and what
+// Uses the real Sandook.exe: its window, the Windows folder picker, the limits, the tray, the startup entry, and what
 // is left after it is closed or killed.
 // Usage: node window.mjs <app folder> <work folder> <folder with sample photos> <folder with playwright-core> [--setup-only]
 import assert from 'node:assert/strict';
@@ -13,11 +13,11 @@ import { until } from './engine-client.mjs';
 const isSetupOnly = process.argv.at(-1) === '--setup-only';
 const [app, work, samples, tools] = process.argv.slice(2, 6).map((folder) => path.resolve(folder));
 const { chromium } = createRequire(path.join(tools, 'package.json'))('playwright-core');
-const program = path.join(app, 'NextcloudServer.exe');
+const program = path.join(app, 'Sandook.exe');
 const files = path.join(work, 'Family files');
-const mediaLocation = path.join(work, 'My Nextcloud');
+const mediaLocation = path.join(work, 'My Sandook');
 const screens = path.join(work, 'screens');
-const base = 'http://127.0.0.1:8181';
+const base = 'http://127.0.0.1:8282';
 const password = 'Correct-Horse-42-Battery';
 const takePicture = (shown, name) => shown.screenshot({ path: path.join(screens, `${name}.png`) });
 const ok = (what) => console.log(`ok   ${what}`);
@@ -31,9 +31,9 @@ const open = (...options) =>
     stdio: 'ignore',
     env: {
       ...process.env,
-      NEXTCLOUD_APP_DATA: path.join(work, 'Window data'),
-      NEXTCLOUD_WEBVIEW2_ARGUMENTS: '--remote-debugging-port=9333',
-      NEXTCLOUD_TRACE: '1',
+      SANDOOK_APP_DATA: path.join(work, 'Window data'),
+      SANDOOK_WEBVIEW2_ARGUMENTS: '--remote-debugging-port=9333',
+      SANDOOK_TRACE: '1',
     },
   });
 
@@ -94,9 +94,9 @@ const ping = () =>
     () => false,
   );
 const startupEntry = () =>
-  powershell("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -ErrorAction SilentlyContinue).'Nextcloud Server'");
-const closeWindow = () => powershell("(Get-Process NextcloudServer).CloseMainWindow()");
-const hasWindow = () => powershell("@(Get-Process NextcloudServer | Where-Object MainWindowHandle -ne 0).Count") !== '0';
+  powershell("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -ErrorAction SilentlyContinue).'Sandook'");
+const closeWindow = () => powershell("(Get-Process Sandook).CloseMainWindow()");
+const hasWindow = () => powershell("@(Get-Process Sandook | Where-Object MainWindowHandle -ne 0).Count") !== '0';
 const everythingClosed = () =>
   until('everything to close', () => powershell(`@(Get-Process | Where-Object { $_.Path -like '${app}\\*' }).Count`) === '0', 60);
 
@@ -136,7 +136,7 @@ process.on('uncaughtException', async (error) => {
 await mkdir(screens, { recursive: true });
 await mkdir(files, { recursive: true });
 await mkdir(mediaLocation, { recursive: true });
-await copyFile(path.join(samples, 'last year.jpg'), path.join(files, 'last year.jpg'));
+await copyFile(path.join(samples, 'plain.jpg'), path.join(files, 'last year.jpg'));
 
 // setup
 open();
@@ -155,11 +155,11 @@ await checkLayout(page, 'Your folders');
 await page.getByRole('button', { name: 'Continue' }).click();
 
 // These follow the window: closing and opening it again makes a new page.
-const getLimit = () => page.getByRole('slider', { name: 'Limit for everything Nextcloud stores' });
+const getLimit = () => page.getByRole('slider', { name: 'Limit for everything Sandook stores' });
 await getLimit().waitFor();
 assert.match(await getLimit().getAttribute('aria-valuetext'), /, (79|80|81)% of the free space$/);
 await page.getByRole('button', { name: 'Change' }).click();
-await chooseFolder('Choose where Nextcloud keeps everything', mediaLocation);
+await chooseFolder('Choose where Sandook keeps everything', mediaLocation);
 await page.getByText(mediaLocation, { exact: true }).waitFor();
 await getLimit().fill('3');
 assert.match(await getLimit().getAttribute('aria-valuetext'), /^3 GB, /);
@@ -180,9 +180,9 @@ await checkLayout(page, 'Performance step');
 await page.getByRole('button', { name: 'Continue' }).click();
 
 const getKeepRunning = () => page.getByRole('checkbox', { name: 'Keep running when I close the window' });
-const getStartWithWindows = () => page.getByRole('checkbox', { name: 'Start Nextcloud when I sign in to Windows' });
+const getStartWithWindows = () => page.getByRole('checkbox', { name: 'Start Sandook when I sign in to Windows' });
 assert.deepEqual([await getKeepRunning().isChecked(), await getStartWithWindows().isChecked()], [false, false], 'off unless chosen');
-await page.getByText('it can use the processor and memory').waitFor();
+await page.getByText('it can use the processor, memory and graphics card').waitFor();
 await getKeepRunning().check();
 await getStartWithWindows().check();
 ok('every step of the setup works');
@@ -192,7 +192,7 @@ if (isSetupOnly) {
   ok('closing the window during setup closes everything');
   process.exit(0);
 }
-await page.getByRole('button', { name: 'Start Nextcloud' }).click();
+await page.getByRole('button', { name: 'Start Sandook' }).click();
 await heading(page, 'Create the admin account');
 await checkLayout(page, 'Your account');
 await page.getByLabel('Name to sign in with').fill('admin');
@@ -200,19 +200,19 @@ await page.getByLabel('Email, optional').fill('admin@example.com');
 await page.getByLabel('Password, at least 10 characters').fill(password);
 await page.getByLabel('Password again').fill(password);
 await page.getByRole('button', { name: 'Create account' }).click();
-await until('Nextcloud to install itself', async () => {
+await until('Sandook to install itself', async () => {
   const problem = (await page.locator('.report').allInnerTexts()).join(' ').trim();
   if (problem) {
     console.error(`the window says: ${problem}`);
     process.exit(1);
   }
-  return page.getByRole('heading', { level: 1, name: 'Nextcloud is running' }).isVisible();
+  return page.getByRole('heading', { level: 1, name: 'Sandook is running' }).isVisible();
 }, 600);
 await page.getByRole('heading', { name: 'Connect a phone or computer' }).waitFor();
 await page.getByRole('heading', { name: 'Resource usage' }).waitFor();
 assert.match(await page.locator('.usage').innerText(), /Processor\s+\d+%[\s\S]*Memory\s+\d+%, [\d.]+ (GB|MB)/);
 await checkLayout(page, 'Home');
-ok('setup finishes with Nextcloud running');
+ok('setup finishes with Sandook running');
 
 // limits
 const programs = getPrograms();
@@ -222,14 +222,14 @@ for (const { name, priority } of programs) {
   assert.equal(priority, 'BelowNormal', name);
 }
 assert.match(await getLimits(), /processor 40%, memory \d+ MB/);
-ok('Windows is given the chosen limits, and every part of Nextcloud runs at a lower priority');
+ok('Windows is given the chosen limits, and every part of Sandook runs at a lower priority');
 
 // the folder from setup
 await page.getByRole('button', { name: 'Connected folders' }).click();
 await page.getByText('1 file, less than 1 MB').first().waitFor({ timeout: 90_000 });
-await page.getByRole('button', { name: 'Remove from Nextcloud' }).waitFor();
+await page.getByRole('button', { name: 'Remove from Sandook' }).waitFor();
 await checkLayout(page, 'Connected folders');
-ok('the folder from setup is in Nextcloud');
+ok('the folder from setup is in Sandook');
 
 // the website, in a real browser
 const checkWebsite = async () => {
@@ -256,16 +256,12 @@ const checkWebsite = async () => {
     await sleep(2000);
     assert.equal(await website.locator('[role=dialog]:visible').count(), 0, 'nothing covers the page after the first sign-in');
     await takePicture(website, 'website files');
-    const waitForPhoto = () => website.locator('main img[src*="preview"]:visible, .app-content img[src*="preview"]:visible').first().waitFor();
-    await website.goto(`${base}/apps/photos/`);
-    await waitForPhoto();
+    await website.goto(`${base}/apps/sandook/`);
+    await website.locator('#sandook .head, #sandook h1').first().waitFor();
     await takePicture(website, 'website timeline');
-    for (const name of ['On this day', 'Folders', 'Map', 'Places']) {
-      await website.getByRole('navigation').getByRole('link', { name, exact: true }).click();
-      if (name === 'On this day') {
-        await waitForPhoto();
-      }
-      await sleep(6000);
+    for (const name of ['Albums', 'Folders', 'Background tasks']) {
+      await website.locator('#sandook nav').getByRole('link', { name, exact: true }).click();
+      await sleep(3000);
       await takePicture(website, `website ${name}`);
     }
     for (const [name, address] of [['this pc', '/apps/thispc/'], ['people', '/settings/users'], ['admin overview', '/settings/admin/overview']]) {
@@ -306,19 +302,19 @@ const callHost = (method, params = {}) =>
   );
 assert.equal((await callHost('allowPhones')).result, true);
 assert.equal((await callHost('getPhoneAccess')).result.isAllowed, true);
-assert.equal(powershell("(Get-NetFirewallRule -DisplayName 'Nextcloud Server' | Get-NetFirewallApplicationFilter).Program"), path.join(app, 'caddy', 'caddy.exe'));
-powershell("Remove-NetFirewallRule -DisplayName 'Nextcloud Server'");
+assert.equal(powershell("(Get-NetFirewallRule -DisplayName 'Sandook' | Get-NetFirewallApplicationFilter).Program"), path.join(app, 'caddy', 'caddy.exe'));
+powershell("Remove-NetFirewallRule -DisplayName 'Sandook'");
 ok('phones can be allowed through Windows Firewall');
 
 // tray and startup
 assert.equal(startupEntry(), `"${program}" --background`);
 closeWindow();
 await until('the window to close', () => !hasWindow());
-assert.ok(await ping(), 'Nextcloud keeps running without its window');
+assert.ok(await ping(), 'Sandook keeps running without its window');
 open();
 page = await connect();
-await heading(page, 'Nextcloud is running');
-assert.equal(powershell('@(Get-Process NextcloudServer).Count'), '1', 'opening it twice shows the same one');
+await heading(page, 'Sandook is running');
+assert.equal(powershell('@(Get-Process Sandook).Count'), '1', 'opening it twice shows the same one');
 ok('it keeps running in the tray, and opening it again brings the window back');
 
 // locked after the window was closed
@@ -342,18 +338,18 @@ ok('settings are locked again once the window has been closed');
 await page.getByRole('button', { name: 'Fix problems' }).click();
 await page.getByText('Only the tested ones are on').waitFor({ timeout: 60_000 });
 await checkLayout(page, 'Fix problems');
-await page.getByRole('main').getByRole('button', { name: 'Restart Nextcloud' }).click();
-await until('the restart', async () => (await page.getByRole('main').getByRole('button', { name: 'Restart Nextcloud' }).isEnabled()) && (await ping()), 120);
+await page.getByRole('main').getByRole('button', { name: 'Restart Sandook' }).click();
+await until('the restart', async () => (await page.getByRole('main').getByRole('button', { name: 'Restart Sandook' }).isEnabled()) && (await ping()), 120);
 await page.getByRole('button', { name: 'Home' }).click();
 await page.getByRole('button', { name: 'Restart', exact: true }).click();
-await heading(page, 'Nextcloud is running', 120_000);
-await until('Nextcloud after the restart', ping);
-ok('problems can be looked at, and Nextcloud restarts from the window');
+await heading(page, 'Sandook is running', 120_000);
+await until('Sandook after the restart', ping);
+ok('problems can be looked at, and Sandook restarts from the window');
 
 // changing the limits later
 await page.getByRole('button', { name: 'Performance' }).click();
 await page.getByRole('slider', { name: 'Processor' }).fill('60');
-await page.getByRole('button', { name: 'Save and restart Nextcloud' }).click();
+await page.getByRole('button', { name: 'Save and restart Sandook' }).click();
 await until('the restart', async () => {
   return /processor 60%/.test(await getLimits()) && isComplete(getPrograms()) && (await ping());
 });
@@ -365,7 +361,7 @@ await getLimit().fill('4');
 await page.getByRole('button', { name: 'Save limit' }).click();
 await until('the new limit', async () => (await getLimit().getAttribute('aria-valuetext'))?.startsWith('4 GB') && (await page.getByRole('button', { name: 'Save limit' }).isDisabled()));
 await checkLayout(page, 'Storage');
-ok('the storage limit can be changed while Nextcloud runs');
+ok('the storage limit can be changed while Sandook runs');
 
 await page.getByRole('button', { name: 'Background' }).click();
 await getStartWithWindows().uncheck();
@@ -376,7 +372,7 @@ ok('starting with Windows can be turned off again');
 
 // closing
 closeWindow();
-await page.getByRole('dialog').getByRole('button', { name: 'Close Nextcloud' }).click();
+await page.getByRole('dialog').getByRole('button', { name: 'Close Sandook' }).click();
 await everythingClosed();
 assert.equal(await ping(), false);
 ok('closing the window stops everything');
@@ -384,16 +380,16 @@ ok('closing the window stops everything');
 // killed, as by Task Manager
 open();
 page = await connect();
-await heading(page, 'Nextcloud is running', 180_000);
-powershell('Stop-Process -Name NextcloudServer -Force');
+await heading(page, 'Sandook is running', 180_000);
+powershell('Stop-Process -Name Sandook -Force');
 await everythingClosed();
 ok('killing it leaves nothing running');
 
 open();
 page = await connect();
-await heading(page, 'Nextcloud is running', 180_000);
+await heading(page, 'Sandook is running', 180_000);
 closeWindow();
-await page.getByRole('dialog').getByRole('button', { name: 'Close Nextcloud' }).click();
+await page.getByRole('dialog').getByRole('button', { name: 'Close Sandook' }).click();
 await everythingClosed();
 ok('it starts normally after being killed');
 assert.deepEqual((await readdir(path.join(work, 'Window data'))).toSorted(), ['location.json', 'window.json']);

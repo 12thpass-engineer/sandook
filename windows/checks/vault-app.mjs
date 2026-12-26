@@ -7,6 +7,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { createClient as createPerson, openPhotos } from '../../proof/setup.mjs';
 import { createClient, startEngine, until } from './engine-client.mjs';
 
 const [app, work, samples] = process.argv.slice(2).map((folder) => path.resolve(folder));
@@ -23,6 +24,7 @@ const mark = photo.subarray(-512, -256);
 
 let engine;
 let api;
+let kept;
 let password = 'first vault password';
 const open = async (account) => {
   engine = startEngine(app, data, { account });
@@ -34,8 +36,23 @@ const checkPhoto = async () => {
   assert.equal(hash(await api.download('/Holiday photo.jpg')), hash(photo));
   const preview = await api.request('GET', '/index.php/core/preview.png?file=/Holiday%20photo.jpg&x=256&y=256&a=1&forceIcon=0');
   assert.ok((await preview.arrayBuffer()).byteLength > 300);
+  // The same photo is still in its album, although its place on the drive can be another one now.
+  const photos = await openPhotos(createPerson((await engine.call('load')).url, admin));
+  await until('the photo in the timeline', async () => {
+    const found = await photos.find('Holiday photo.jpg');
+    return found && (await photos.canSee(found.id)) && found;
+  });
+  const { id } = await photos.find('Holiday photo.jpg');
+  if (!kept) {
+    await photos.json('PUT', `/assets/${id}`, { isFavorite: true });
+    kept = { id, album: (await photos.json('POST', '/albums', { albumName: 'Best of', assetIds: [id] })).id };
+  }
+  assert.equal(id, kept.id, 'it is still the same photo');
+  assert.equal((await photos.json('GET', `/assets/${id}`)).isFavorite, true);
+  assert.equal((await photos.json('GET', `/albums/${kept.album}`)).assetCount, 1);
+  assert.equal(hash(Buffer.from(await (await photos.call('GET', `/assets/${id}/original`)).arrayBuffer())), hash(photo));
 };
-const ping = () => fetch('http://127.0.0.1:8181/status.php').then(() => true, () => false);
+const ping = () => fetch('http://127.0.0.1:8282/status.php').then(() => true, () => false);
 
 await mkdir(connectedFolder, { recursive: true });
 await writeFile(path.join(connectedFolder, 'note.txt'), 'kept where it is');
@@ -59,7 +76,7 @@ await engine.call('createAdmin', admin);
 api = createClient((await engine.call('load')).url, admin);
 
 // the website, as a person uses it, with everything it keeps in the vault
-const pages = ['/', '/apps/files/', '/apps/photos/', '/apps/thispc/', '/settings/user', '/settings/users', '/settings/admin/overview'];
+const pages = ['/', '/apps/files/', '/apps/sandook/', '/apps/thispc/', '/settings/user', '/settings/users', '/settings/admin/overview'];
 const useWebsite = async (client, addresses) => {
   const session = await client.openSession();
   const problems = [];
@@ -73,7 +90,7 @@ const useWebsite = async (client, addresses) => {
 };
 const showErrors = async () => {
   for (const letter of 'VWXYZUTSR') {
-    const log = await readFile(`${letter}:\\Nextcloud\\system\\logs\\nextcloud.log`, 'utf8').catch(() => '');
+    const log = await readFile(`${letter}:\\Sandook\\system\\logs\\nextcloud.log`, 'utf8').catch(() => '');
     for (const line of log.split('\n').filter(Boolean)) {
       const { level, message, url, exception } = JSON.parse(line);
       if (level >= 3) {
@@ -93,11 +110,11 @@ try {
 ok('the website and a second person work with the vault');
 await api.dav('PUT', '/Holiday photo.jpg', { body: photo });
 await checkPhoto();
-ok('Nextcloud runs from a vault');
+ok('Sandook runs from a vault');
 
 const checkEncrypted = async () => {
   assert.deepEqual((await readdir(home)).toSorted(), ['system', 'vault']);
-  assert.ok(!(await readdir(system)).some((name) => ['database', 'config', 'sessions'].includes(name)), 'the database is in the vault');
+  assert.ok(!(await readdir(system)).some((name) => ['database', 'config', 'sessions', 'jobs'].includes(name)), 'the database is in the vault');
   const names = await readdir(path.join(home, 'vault'), { recursive: true });
   assert.ok(names.length > 100);
   assert.ok(!names.some((name) => /appdata|config|database|\.jpg|\.php/i.test(name)), 'names are encrypted');
@@ -108,8 +125,8 @@ const checkEncrypted = async () => {
     }),
   );
   assert.ok(!readable.includes(true), 'content is encrypted');
-  const kept = await readFile(path.join(system, 'vault.json'), 'utf8');
-  assert.ok(!kept.includes(password) && !kept.includes(recoveryKey));
+  const lock = await readFile(path.join(system, 'vault.json'), 'utf8');
+  assert.ok(!lock.includes(password) && !lock.includes(recoveryKey));
 };
 assert.equal(await engine.quit(), 0);
 await checkEncrypted();
