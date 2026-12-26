@@ -2,6 +2,7 @@
 import { call, on } from './bridge.js';
 import { backgroundChoices, performanceChoices } from './choices.js';
 import { askFirst } from './dialogs.js';
+import { createHttpsSettings } from './https.js';
 import { createUnlockForm, createVaultSettings } from './vault.js';
 import { actionButton, checkbox, createDriveMap, createLimitControl, count, createReport, describeFiles, h, icon, size } from './parts.js';
 
@@ -260,6 +261,7 @@ const securityPage = ({ store }) => {
     h('p', { class: 'intro' }, 'Choose who can open the settings, and whether your library is encrypted.'),
     content,
     element,
+    createHttpsSettings(),
     createVaultSettings({ store }),
   ];
 };

@@ -76,7 +76,7 @@ await engine.call('createAdmin', admin);
 api = createClient((await engine.call('load')).url, admin);
 
 // the website, as a person uses it, with everything it keeps in the vault
-const pages = ['/', '/apps/files/', '/apps/sandook/', '/apps/thispc/', '/settings/user', '/settings/users', '/settings/admin/overview'];
+const pages = ['/', '/apps/files/', '/apps/sandook/', '/apps/thispc/', '/settings/user', '/settings/users', '/settings/admin/sharing'];
 const useWebsite = async (client, addresses) => {
   const session = await client.openSession();
   const problems = [];

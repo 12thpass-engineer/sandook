@@ -327,6 +327,13 @@ internal sealed class SandookApp : ApplicationContext
                 await _engine.Call("requireAccess");
                 return FolderPicker.Show(_window!, parameters.Text("title"), parameters.Text("start"));
 
+            case "pickFiles":
+                await _engine.Call("requireAccess");
+                using (var dialog = new OpenFileDialog { Title = parameters.Text("title"), Multiselect = true, Filter = "Certificate files|*.crt;*.pem;*.cer;*.key;*.ca-bundle;*.pfx;*.p12|All files|*.*" })
+                {
+                    return dialog.ShowDialog(_window) == DialogResult.OK ? dialog.FileNames : null;
+                }
+
             case "openSandook":
                 await OpenSandook();
                 return null;

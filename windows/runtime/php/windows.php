@@ -44,6 +44,12 @@ namespace {
 }
 
 namespace NextcloudServer {
+	/** The settings pages that are shown. The rest is for companies, or is done in the window of this app. */
+	const SETTINGS_PAGES = [
+		'personal' => ['profile-contact', 'language-locale', 'security', 'notifications', 'theming'],
+		'admin' => ['sharing'],
+	];
+
 	/** Tries for eight seconds, but only on one drive, as moving to another drive needs a copy anyway. */
 	function rename(string $from, string $to): bool {
 		$isSameDrive = strcasecmp(substr($from, 0, 2), substr($to, 0, 2)) === 0;

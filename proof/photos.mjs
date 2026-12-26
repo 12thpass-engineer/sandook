@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { request as requestHttps } from 'node:https';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -768,6 +769,98 @@ await step('a whole drive can be connected', async () => {
   const { result: photo } = await ready(benPhotos, 'top.jpg');
   assert.ok((await benPhotos.getTimeline()).includes(photo.id));
   assert.ok((await benPhotos.json('GET', '/folders')).some(({ name }) => name === 'Summer'));
+});
+
+await step('settings a home does not need are gone', async () => {
+  for (const [address, to] of [
+    ['/settings/admin', '/settings/admin/sharing'],
+    ['/index.php/settings/admin/overview', '/settings/admin/sharing'],
+    ['/settings/admin/externalstorages', '/settings/admin/sharing'],
+    ['/settings/admin/talk', '/settings/admin/sharing'],
+    ['/settings/user/workflow', '/settings/user'],
+    ['/settings/user/availability', '/settings/user'],
+  ]) {
+    const answer = await nextcloud.me.request('GET', address, { isAnyStatus: true });
+    assert.equal(answer.headers.get('location'), to, address);
+  }
+  const { ask } = await nextcloud.me.openBrowser();
+  for (const address of ['/settings/user', '/settings/user/language-locale', '/settings/user/security', '/settings/user/notifications', '/settings/user/theming', '/settings/admin/sharing', '/settings/users']) {
+    const answer = await ask('GET', address);
+    assert.equal(answer.status, 200, address);
+    assert.match(await answer.text(), /data-requesttoken/, address);
+  }
+  assert.doesNotMatch(await (await fetch(`${nextcloud.url}/login`)).text(), /lost-password"/);
+});
+
+await step('it leaves maintenance mode when it starts', async () => {
+  await nextcloud.occ('maintenance:mode', '--on');
+  await nextcloud.engine.call('restart');
+  assert.equal((await nextcloud.me.dav('PROPFIND', '/', { headers: { depth: '0' }, isAnyStatus: true })).status, 207);
+});
+
+/** Asks over HTTPS and says which certificate answered. */
+const askSecurely = (url, { servername, headers, ...options } = {}) =>
+  new Promise((resolve, reject) => {
+    const asked = requestHttps(url, { rejectUnauthorized: false, agent: false, ...(servername && { servername }), headers: { ...(servername && { host: servername }), ...headers }, ...options }, async (answer) => {
+      const { subjectaltname } = answer.socket.getPeerCertificate();
+      resolve({ status: answer.statusCode, names: subjectaltname, cookies: answer.headers['set-cookie'] ?? [], text: Buffer.concat(await answer.toArray()).toString() });
+    });
+    asked.on('error', reject).end();
+  });
+
+await step('the connection can be secured with a certificate made here', async () => {
+  const { engine, url: base } = nextcloud;
+  await engine.call('setHttps', { mode: 'own' });
+  assert.equal((await engine.call('load')).state.phase, 'ready');
+  const addresses = await engine.call('getAddresses');
+  assert.ok(addresses.length > 0);
+  for (const { url } of addresses) {
+    assert.match(url, /^https:/);
+    const { status, names, text } = await askSecurely(`${url}/login`);
+    assert.equal(status, 200, url);
+    assert.ok(names.includes(new URL(url).hostname), names);
+    assert.doesNotMatch(text, /(?:src|href)="http:/);
+    assert.equal((await askSecurely(`${url}/photos-api/users/me`)).status, 401, 'photos are reached the same way');
+    const plain = await fetch(`http://${new URL(url).hostname}:${new URL(base).port}/status.php`, { redirect: 'manual' });
+    assert.equal(plain.status, 307);
+    assert.equal(plain.headers.get('location'), `${url}/status.php`);
+  }
+  // Signing in to the photos sets a cookie the browser only sends back securely.
+  const authorization = `Basic ${Buffer.from(`${people.ben.name}:${people.ben.password}`).toString('base64')}`;
+  const opened = await askSecurely(`${addresses[0].url}/apps/sandook/session`, { method: 'POST', headers: { authorization, 'ocs-apirequest': 'true' } });
+  assert.equal(opened.status, 200);
+  assert.match(opened.cookies.find((cookie) => cookie.startsWith('immich_access_token=')), /;\s*secure/i);
+  assert.equal((await fetch(`${base}/login`)).status, 200, 'this PC itself needs no certificate');
+  const { mode, expiresAt } = await engine.call('getHttps');
+  assert.equal(mode, 'own');
+  assert.ok(expiresAt > Date.now() + 700 * 86_400_000 && expiresAt < Date.now() + 825 * 86_400_000);
+});
+
+await step('the connection can be secured with a bought certificate', async () => {
+  const { engine, php } = nextcloud;
+  const folder = path.join(work, 'From the seller');
+  await mkdir(folder, { recursive: true });
+  const [mine, other] = [await php.makeCertificate(['cloud.example.com', 'www.cloud.example.com']), await php.makeCertificate(['other.example.com'])];
+  const files = { certificate: path.join(folder, 'cloud_example_com.crt'), key: path.join(folder, 'private.key'), wrong: path.join(folder, 'other.key'), pfx: path.join(folder, 'cloud.pfx') };
+  await writeFile(files.certificate, mine.certificate);
+  await writeFile(files.key, mine.key);
+  await writeFile(files.wrong, other.key);
+  await writeFile(files.pfx, 'x');
+  await assert.rejects(engine.call('setHttps', { mode: 'bought', files: [files.certificate] }), /private key is missing/);
+  await assert.rejects(engine.call('setHttps', { mode: 'bought', files: [files.key] }), /has a certificate/);
+  await assert.rejects(engine.call('setHttps', { mode: 'bought', files: [files.certificate, files.wrong] }), /do not belong together/);
+  await assert.rejects(engine.call('setHttps', { mode: 'bought', files: [files.pfx] }), /pfx/);
+  assert.equal((await engine.call('getHttps')).mode, 'own', 'a wrong file changes nothing');
+  await engine.call('setHttps', { mode: 'bought', files: [files.key, files.certificate] });
+  const [{ url }] = await engine.call('getAddresses');
+  assert.equal(new URL(url).hostname, 'cloud.example.com');
+  const secure = `https://127.0.0.1:${new URL(url).port || 443}/login`;
+  const { status, names } = await askSecurely(secure, { servername: 'cloud.example.com' });
+  assert.equal(status, 200, 'Sandook knows the name in the certificate');
+  assert.match(names, /cloud\.example\.com/);
+  await engine.call('setHttps', { mode: 'off' });
+  assert.match((await engine.call('getAddresses'))[0].url, /^http:/);
+  await assert.rejects(askSecurely(secure));
 });
 
 await step('everything is still there after a restart', async () => {
