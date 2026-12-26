@@ -282,6 +282,7 @@ export const startNextcloud = async ({ app, work, folders = [], extraApps = [] }
   for (const name of ['sandook', ...extraApps]) {
     console.log(`     ${await php.occ('app:enable', name)}`);
   }
+  await php.occ('app:disable', 'firstrunwizard');
   const { url } = await engine.call('load');
   const me = createClient(url, admin);
   for (const { name, password } of Object.values(people)) {

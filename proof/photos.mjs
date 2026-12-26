@@ -6,6 +6,7 @@ import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { getImportPath } from '../bridge/bridge.mjs';
 import { createBridge, createClient, createReport, forward, loadModules, openPhotos, people, startImmich, startNextcloud, until } from './setup.mjs';
 
 const [nextcloudApp, immichApp, work, samples, tools] = process.argv.slice(2).map((folder) => path.resolve(folder));
@@ -107,18 +108,24 @@ const scan = async () => {
   const { accessToken } = await (await fetch(`${immich.connection.url}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(immich.connection.admin) })).json();
   const headers = { authorization: `Bearer ${accessToken}` };
   const libraries = await (await fetch(`${immich.connection.url}/api/libraries`, { headers })).json();
-  for (const { id, refreshedAt, name, importPaths, assetCount } of libraries) {
-    note(`checking ${name}: ${importPaths.join()} with ${assetCount} photos`);
+  const { dataFolder } = nextcloud.connection;
+  const allowed = [...['admin', 'asha', 'ben', 'chitra'].map((name) => `${dataFolder}/${name}/files`), forward(connected)];
+  for (const { importPaths } of libraries) {
+    assert.ok(importPaths.length === 1 && allowed.includes(importPaths[0]), `Immich may look through ${importPaths}`);
+  }
+  for (const { id, refreshedAt } of libraries) {
     await fetch(`${immich.connection.url}/api/libraries/${id}/scan`, { method: 'POST', headers });
-    await until('the scan', async () => (await (await fetch(`${immich.connection.url}/api/libraries/${id}`, { headers })).json()).refreshedAt !== refreshedAt).catch(async (error) => {
-      const pool = new modules.pg.Pool(immich.connection.database);
-      const { rows } = await pool.query('SELECT (SELECT count(*) FROM asset) AS count, "originalPath" AS path, "libraryId" AS library FROM asset ORDER BY random() LIMIT 8');
-      note(JSON.stringify(rows));
-      await pool.end();
-      throw error;
-    });
+    await until('the scan', async () => (await (await fetch(`${immich.connection.url}/api/libraries/${id}`, { headers })).json()).refreshedAt !== refreshedAt);
   }
 };
+
+await step('Immich can never be told to look through a whole drive', async () => {
+  for (const folder of ['/', '', 'C:', 'c:', 'C:/', 'files', './files', 'D:/a/../..', '//server', '//']) {
+    assert.throws(() => getImportPath(folder), /may not look/, folder);
+  }
+  assert.equal(getImportPath('D:/Photos'), 'D:/Photos');
+  assert.equal(getImportPath('//server/share/Photos'), '//server/share/Photos');
+});
 
 await step('Immich\'s own nightly check finds nothing to change', async () => {
   const before = await countAssets();

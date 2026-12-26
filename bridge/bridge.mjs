@@ -66,7 +66,18 @@ const IMMICH_TRIGGERS = `
 
 const getChecksum = (path) => createHash('sha1').update(`path:${path}`).digest();
 const withoutEndSlash = (value) => value.replace(/\/+$/, '');
-const joinPath = (folder, name) => (name ? `/` : folder);
+const joinPath = (folder, name) => (name ? `${folder}/${name}` : folder);
+
+/** The folder Immich may look through. Anything but a real folder of this PC is refused, as Immich would read all of it. */
+export const getImportPath = (folder) => {
+  const isOnDrive = /^[a-z]:(?:\/[^/]+)*$/i.test(folder);
+  const isOnNetwork = /^\/\/[^/]+(?:\/[^/]+)+$/.test(folder);
+  const isWindowsDrive = folder.toLowerCase() === (process.env.SystemDrive ?? 'C:').toLowerCase();
+  if ((!isOnDrive && !isOnNetwork) || isWindowsDrive || folder.split('/').some((name) => name === '.' || name === '..')) {
+    throw new Error(`Immich may not look through "${folder}".`);
+  }
+  return folder.endsWith(':') ? `${folder}/` : folder;
+};
 
 /** How Nextcloud names the storage of a connected folder. */
 const getStorageId = (folder) => {
@@ -265,10 +276,14 @@ export class Bridge {
       if (known.some((library) => library.storage === storage) || !existsSync(folder)) {
         continue;
       }
+      const importPath = getImportPath(folder);
+      if (uid !== null && importPath !== `${this.#dataFolder}/${uid}/files`) {
+        throw new Error(`"${importPath}" is not the folder of ${uid}.`);
+      }
       // Connected folders belong to nobody in particular, so everyone, also the admin, chooses for themselves.
       const owner = ownerId ?? (await this.#callAsAdmin('GET', '/users/me')).id;
       const { id } = await this.#callAsAdmin('POST', '/libraries', { ownerId: owner, name: uid ?? folder, exclusionPatterns: [] });
-      await this.#callAsAdmin('PUT', `/libraries/${id}`, { importPaths: [folder] });
+      await this.#callAsAdmin('PUT', `/libraries/${id}`, { importPaths: [importPath] });
       await this.#nextcloud.query('INSERT INTO sandook_libraries VALUES ($1, $2, $3, $4, $5)', [storage, id, root, inside, uid]);
       await this.#nextcloud.query('INSERT INTO sandook_changes (fileid) SELECT fileid FROM oc_filecache WHERE storage = $1', [storage]);
     }
