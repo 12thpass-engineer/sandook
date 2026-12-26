@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<info xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
+	<id>sandook</id>
+	<name>Photos timeline</name>
+	<summary>All your photos and videos by date, whichever folder they are in</summary>
+	<description>Part of Sandook. Shows the photos and videos in Nextcloud's folders on one timeline, prepared by Immich.</description>
+	<version>0.1.0</version>
+	<licence>agpl</licence>
+	<author>Sandook</author>
+	<namespace>Sandook</namespace>
+	<category>multimedia</category>
+	<bugs>https://github.com/12thpassengineer/sandook/issues</bugs>
+	<dependencies>
+		<nextcloud min-version="35" max-version="35"/>
+	</dependencies>
+	<navigations>
+		<navigation>
+			<name>Timeline</name>
+			<route>sandook.page.index</route>
+			<icon>app.svg</icon>
+			<order>2</order>
+		</navigation>
+	</navigations>
+</info>

@@ -1,0 +1,26 @@
+.sandook {
+	padding: 20px 24px 40px;
+	overflow-y: auto;
+}
+
+.sandook h2 {
+	margin: 0 0 4px;
+	padding-inline-start: 40px;
+}
+
+.sandook h3 {
+	margin: 20px 0 6px;
+	font-size: 16px;
+}
+
+.sandook .day {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.sandook .day img {
+	height: 180px;
+	min-width: 90px;
+	object-fit: cover;
+}

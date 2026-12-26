@@ -1,0 +1,126 @@
+name: Test the idea
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['bridge/**', 'app/**', 'proof/**', '.github/workflows/proof.yml']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: pwsh
+
+env:
+  IMMICH_ARTIFACT: '17848126361'
+
+jobs:
+  immich:
+    name: Get the Immich app
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: part
+        with:
+          path: parts/immich.zip
+          key: immich-${{ env.IMMICH_ARTIFACT }}
+          enableCrossOsArchive: true
+      - name: Download
+        if: steps.part.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p parts
+          gh api "repos/12thpassengineer/immich/actions/artifacts/$IMMICH_ARTIFACT/zip" > parts/immich.zip
+          unzip -l parts/immich.zip
+
+  code:
+    name: Check the code
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: PHP and JavaScript
+        shell: bash
+        run: |
+          find app -name '*.php' -print0 | xargs -0 -n1 php -l
+          find app bridge proof -name '*.js' -o -name '*.mjs' | while read -r file; do node --check "$file" || exit 1; done
+
+  photos:
+    name: Photos
+    needs: [immich, code]
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: parts/immich.zip
+          key: immich-${{ env.IMMICH_ARTIFACT }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: Install both apps
+        timeout-minutes: 12
+        run: |
+          Expand-Archive parts\immich.zip parts\immich
+          $setup = (Get-ChildItem parts\immich -Recurse -Filter *.exe | Select-Object -First 1).FullName
+          proof\install.ps1 -Samples "$env:RUNNER_TEMP\samples" -ImmichSetup $setup
+          npm install --prefix "$env:RUNNER_TEMP\tools" --no-audit --no-fund playwright-core@1.57.0
+      - name: Use them as one
+        timeout-minutes: 18
+        run: node proof/photos.mjs "$env:LOCALAPPDATA\Programs\Nextcloud Server" "$env:LOCALAPPDATA\Programs\Immich" "$env:RUNNER_TEMP\work" "$env:RUNNER_TEMP\samples" "$env:RUNNER_TEMP\tools"
+      - name: Show logs
+        if: failure()
+        run: |
+          Get-ChildItem "$env:RUNNER_TEMP\work" -Recurse -Include server.log, php.log, web.log -ErrorAction SilentlyContinue | ForEach-Object {
+            "===== $($_.FullName)"
+            Get-Content $_ -Tail 80
+          }
+      - name: Keep the picture of the page
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screens
+          path: ${{ runner.temp }}\work\screens
+          if-no-files-found: ignore
+
+  chat:
+    name: Chat
+    needs: code
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - name: Install Nextcloud and Talk
+        timeout-minutes: 12
+        run: proof\install.ps1 -Samples "$env:RUNNER_TEMP\samples" -Talk
+      - name: Use the chat
+        timeout-minutes: 12
+        run: node proof/chat.mjs "$env:LOCALAPPDATA\Programs\Nextcloud Server" "$env:RUNNER_TEMP\work"
+      - name: Show logs
+        if: failure()
+        run: |
+          Get-ChildItem "$env:RUNNER_TEMP\work" -Recurse -Include nextcloud.log, php.log, web.log -ErrorAction SilentlyContinue | ForEach-Object {
+            "===== $($_.FullName)"
+            Get-Content $_ -Tail 30 | ForEach-Object { $_.Substring(0, [Math]::Min(1200, $_.Length)) }
+          }

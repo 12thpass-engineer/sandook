@@ -1,0 +1,588 @@
+// Keeps Immich in step with Nextcloud. Nextcloud decides where files are and who may see them; Immich only shows
+// their photos and videos.
+//
+// Nextcloud gives every file a number that stays the same when the file moves. The bridge remembers that number, so a
+// photo keeps its albums, description and favourites in Immich wherever it goes. Nothing here changes a file.
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { createServer } from 'node:http';
+
+const CHANNEL = 'sandook';
+const BATCH = 2000;
+const CHECK_EVERY_MS = 5000;
+const FIRST_RETRY_MS = 3000;
+const MOST_TRIES = 12;
+const PERMISSION_READ = 1;
+const SHARE = { user: 0, group: 1, memberOfGroup: 2 };
+const APPLIES_TO = { everyone: 1, group: 2, user: 3 };
+
+const TABLES = `
+  CREATE TABLE IF NOT EXISTS sandook_changes (id bigserial PRIMARY KEY, fileid bigint NOT NULL);
+  CREATE TABLE IF NOT EXISTS sandook_files (
+    fileid bigint PRIMARY KEY,
+    path text,
+    is_shown boolean NOT NULL DEFAULT false,
+    modified bigint NOT NULL DEFAULT 0,
+    asset_id uuid,
+    is_settled boolean NOT NULL DEFAULT false,
+    tries integer NOT NULL DEFAULT 0,
+    next_try timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE INDEX IF NOT EXISTS sandook_files_open ON sandook_files (next_try) WHERE NOT is_settled;
+  CREATE TABLE IF NOT EXISTS sandook_people (uid text PRIMARY KEY, immich_id uuid NOT NULL, password text NOT NULL);
+  CREATE TABLE IF NOT EXISTS sandook_libraries (storage bigint PRIMARY KEY, library_id uuid NOT NULL, root text NOT NULL, inside text NOT NULL, uid text);
+  CREATE TABLE IF NOT EXISTS sandook_choices (fileid bigint, uid text, is_shown boolean NOT NULL, PRIMARY KEY (fileid, uid));
+
+  CREATE OR REPLACE FUNCTION sandook_file_changed() RETURNS trigger LANGUAGE plpgsql AS $$
+  BEGIN
+    INSERT INTO sandook_changes (fileid) VALUES (CASE WHEN TG_OP = 'DELETE' THEN OLD.fileid ELSE NEW.fileid END);
+    PERFORM pg_notify('${CHANNEL}', '');
+    RETURN NULL;
+  END $$;
+  CREATE OR REPLACE FUNCTION sandook_wake() RETURNS trigger LANGUAGE plpgsql AS $$
+  BEGIN
+    PERFORM pg_notify('${CHANNEL}', '');
+    RETURN NULL;
+  END $$;
+
+  CREATE OR REPLACE TRIGGER sandook_added AFTER INSERT OR DELETE ON oc_filecache FOR EACH ROW EXECUTE FUNCTION sandook_file_changed();
+  CREATE OR REPLACE TRIGGER sandook_moved AFTER UPDATE ON oc_filecache FOR EACH ROW
+    WHEN ((OLD.path, OLD.storage, OLD.mtime, OLD.mimetype) IS DISTINCT FROM (NEW.path, NEW.storage, NEW.mtime, NEW.mimetype))
+    EXECUTE FUNCTION sandook_file_changed();
+  CREATE OR REPLACE TRIGGER sandook_enabled AFTER INSERT OR UPDATE ON oc_preferences FOR EACH ROW
+    WHEN (NEW.appid = 'core' AND NEW.configkey = 'enabled') EXECUTE FUNCTION sandook_wake();
+${['oc_share', 'oc_users', 'oc_group_user', 'oc_external_applicable', 'oc_external_mounts']
+  .map((table) => `  CREATE OR REPLACE TRIGGER sandook_changed AFTER INSERT OR UPDATE OR DELETE ON ${table} FOR EACH STATEMENT EXECUTE FUNCTION sandook_wake();`)
+  .join('\n')}`;
+
+const IMMICH_TRIGGERS = `
+  CREATE OR REPLACE FUNCTION sandook_wake() RETURNS trigger LANGUAGE plpgsql AS $$
+  BEGIN
+    PERFORM pg_notify('${CHANNEL}', '');
+    RETURN NULL;
+  END $$;
+  CREATE OR REPLACE TRIGGER sandook_added AFTER INSERT ON asset FOR EACH STATEMENT EXECUTE FUNCTION sandook_wake();
+  CREATE OR REPLACE TRIGGER sandook_added AFTER INSERT ON folder FOR EACH STATEMENT EXECUTE FUNCTION sandook_wake();`;
+
+const getChecksum = (path) => createHash('sha1').update(`path:${path}`).digest();
+const withoutEndSlash = (value) => value.replace(/\/+$/, '');
+const joinPath = (folder, name) => (name ? `/` : folder);
+
+/** How Nextcloud names the storage of a connected folder. */
+const getStorageId = (folder) => {
+  const id = `local::${withoutEndSlash(folder)}/`;
+  return id.length > 64 ? createHash('md5').update(id).digest('hex') : id;
+};
+
+export class Bridge {
+  #modules;
+  #nextcloud;
+  #immich;
+  #dataFolder;
+  #url;
+  #admin;
+  #token;
+  #queueAddress;
+  #queue;
+  #background;
+  #sidecars;
+  #listeners = [];
+  #server;
+  #secret;
+  #timer;
+  #isStopped = false;
+  #running;
+  #isWanted = false;
+  #log;
+
+  /** `modules` are pg and bullmq, which come with Immich. */
+  constructor({ modules, nextcloud, immich, secret, log = console.error }) {
+    this.#modules = modules;
+    this.#nextcloud = new modules.pg.Pool({ ...nextcloud.database, max: 4 });
+    this.#immich = new modules.pg.Pool({ ...immich.database, max: 4 });
+    this.#dataFolder = withoutEndSlash(nextcloud.dataFolder);
+    this.#url = immich.url;
+    this.#admin = immich.admin;
+    this.#queueAddress = immich.queue;
+    this.#secret = secret;
+    this.#log = log;
+    for (const pool of [this.#nextcloud, this.#immich]) {
+      pool.on('error', (error) => this.#log(`bridge: ${error.message}`));
+    }
+  }
+
+  async start(port) {
+    await this.#nextcloud.query(TABLES);
+    await this.#immich.query(IMMICH_TRIGGERS);
+    const options = { connection: this.#queueAddress, prefix: 'immich_bull', defaultJobOptions: { attempts: 1, removeOnComplete: true, removeOnFail: true } };
+    this.#queue = new this.#modules.bullmq.Queue('library', options);
+    this.#background = new this.#modules.bullmq.Queue('backgroundTask', options);
+    this.#sidecars = new this.#modules.bullmq.Queue('sidecar', options);
+    for (const pool of [this.#nextcloud, this.#immich]) {
+      const listener = await pool.connect();
+      listener.on('notification', () => this.wake());
+      await listener.query(`LISTEN ${CHANNEL}`);
+      this.#listeners.push(listener);
+    }
+    await this.#listen(port);
+    this.#timer = setInterval(() => this.wake(), CHECK_EVERY_MS);
+    this.wake();
+  }
+
+  async stop() {
+    this.#isStopped = true;
+    clearInterval(this.#timer);
+    await this.#running;
+    this.#server?.closeAllConnections();
+    await new Promise((resolve) => (this.#server ? this.#server.close(resolve) : resolve()));
+    for (const listener of this.#listeners) {
+      listener.release(true);
+    }
+    await Promise.all([this.#queue?.close(), this.#background?.close(), this.#sidecars?.close()]);
+    await Promise.all([this.#nextcloud.end(), this.#immich.end()]);
+  }
+
+  /** Brings everything up to date. Changes that arrive meanwhile are handled right after. */
+  wake() {
+    this.#isWanted = true;
+    this.#running ??= this.#run().finally(() => {
+      this.#running = undefined;
+    });
+  }
+
+  async #run() {
+    while (this.#isWanted && !this.#isStopped) {
+      this.#isWanted = false;
+      try {
+        await this.#syncPeople();
+        await this.#syncLibraries();
+        while (await this.#readChanges());
+        await this.#settle();
+        await this.#syncShares();
+      } catch (error) {
+        this.#log(`bridge: ${error.stack}`);
+      }
+    }
+  }
+
+  // Immich
+
+  async #call(method, route, body, token) {
+    const response = await fetch(`${this.#url}/api${route}`, {
+      method,
+      headers: { ...(body && { 'content-type': 'application/json' }), ...(token && { authorization: `Bearer ${token}` }) },
+      body: body && JSON.stringify(body),
+    });
+    const text = await response.text();
+    if (!response.ok) {
+      throw Object.assign(new Error(`${method} ${route}: ${response.status} ${text.slice(0, 300)}`), { status: response.status });
+    }
+    return text ? JSON.parse(text) : undefined;
+  }
+
+  async #callAsAdmin(method, route, body) {
+    for (let attempt = 0; ; attempt++) {
+      this.#token ??= (await this.#call('POST', '/auth/login', this.#admin)).accessToken;
+      try {
+        return await this.#call(method, route, body, this.#token);
+      } catch (error) {
+        if (error.status !== 401 || attempt > 0) {
+          throw error;
+        }
+        this.#token = undefined;
+      }
+    }
+  }
+
+  // people
+
+  /** Everyone with a Nextcloud account gets a hidden Immich account, with a password nobody sees. */
+  async #syncPeople() {
+    const { rows: missing } = await this.#nextcloud.query(
+      'SELECT uid, displayname FROM oc_users WHERE NOT EXISTS (SELECT 1 FROM sandook_people AS people WHERE people.uid = oc_users.uid)',
+    );
+    for (const { uid, displayname } of missing) {
+      const password = randomBytes(24).toString('hex');
+      const email = `${createHash('sha256').update(uid).digest('hex').slice(0, 32)}@people.example.com`;
+      const { id } = await this.#callAsAdmin('POST', '/admin/users', { email, name: displayname || uid, password, shouldChangePassword: false });
+      await this.#nextcloud.query('INSERT INTO sandook_people VALUES ($1, $2, $3)', [uid, id, password]);
+    }
+    const blocked = await this.#getBlockedPeople();
+    if (blocked.length > 0) {
+      await this.#immich.query('DELETE FROM session WHERE "userId" = ANY($1::uuid[])', [blocked]);
+    }
+  }
+
+  /** People whose account was turned off or removed. */
+  async #getBlockedPeople() {
+    const { rows } = await this.#nextcloud.query(`
+      SELECT people.immich_id AS id FROM sandook_people AS people
+      WHERE NOT EXISTS (SELECT 1 FROM oc_users WHERE oc_users.uid = people.uid)
+        OR EXISTS (SELECT 1 FROM oc_preferences WHERE userid = people.uid AND appid = 'core' AND configkey = 'enabled' AND configvalue = 'false')`);
+    return rows.map(({ id }) => id);
+  }
+
+  /** Someone who is signed in to Nextcloud gets the matching sign-in for Immich. */
+  async #openSession(uid) {
+    this.wake();
+    await this.#running;
+    const { rows } = await this.#nextcloud.query('SELECT immich_id AS id, password FROM sandook_people WHERE uid = $1', [uid]);
+    if (rows.length === 0 || (await this.#getBlockedPeople()).includes(rows[0].id)) {
+      return undefined;
+    }
+    const { rows: accounts } = await this.#immich.query('SELECT email FROM "user" WHERE id = $1', [rows[0].id]);
+    const { accessToken } = await this.#call('POST', '/auth/login', { email: accounts[0].email, password: rows[0].password });
+    return accessToken;
+  }
+
+  // libraries: one for each person's files, and one for each connected folder
+
+  async #getSources() {
+    const { rows: homes } = await this.#nextcloud.query(`
+      SELECT storages.numeric_id AS storage, people.uid, people.immich_id AS "ownerId"
+      FROM sandook_people AS people INNER JOIN oc_storages AS storages ON storages.id = 'home::' || people.uid`);
+    const { rows: mounts } = await this.#nextcloud.query(`
+      SELECT config.value AS folder FROM oc_external_mounts AS mounts
+      INNER JOIN oc_external_config AS config ON config.mount_id = mounts.mount_id AND config.key = 'datadir'
+      WHERE mounts.type = 1 AND mounts.storage_backend = 'local'`);
+    const { rows: storages } = await this.#nextcloud.query('SELECT numeric_id AS storage, id FROM oc_storages WHERE id = ANY($1)', [
+      mounts.map(({ folder }) => getStorageId(folder)),
+    ]);
+    return [
+      ...homes.map(({ storage, uid, ownerId }) => ({ storage, uid, ownerId, root: `${this.#dataFolder}/${uid}`, inside: 'files' })),
+      ...mounts.flatMap(({ folder }) => {
+        const found = storages.find(({ id }) => id === getStorageId(folder));
+        return found ? [{ storage: found.storage, uid: null, root: withoutEndSlash(folder), inside: '' }] : [];
+      }),
+    ];
+  }
+
+  async #syncLibraries() {
+    const { rows: known } = await this.#nextcloud.query('SELECT * FROM sandook_libraries');
+    const sources = await this.#getSources();
+    for (const { storage, uid, ownerId, root, inside } of sources) {
+      const folder = joinPath(root, inside);
+      if (known.some((library) => library.storage === storage) || !existsSync(folder)) {
+        continue;
+      }
+      // Connected folders belong to nobody in particular, so everyone, also the admin, chooses for themselves.
+      const owner = ownerId ?? (await this.#callAsAdmin('GET', '/users/me')).id;
+      const { id } = await this.#callAsAdmin('POST', '/libraries', { ownerId: owner, name: uid ?? folder, exclusionPatterns: [] });
+      await this.#callAsAdmin('PUT', `/libraries/${id}`, { importPaths: [folder] });
+      await this.#nextcloud.query('INSERT INTO sandook_libraries VALUES ($1, $2, $3, $4, $5)', [storage, id, root, inside, uid]);
+      await this.#nextcloud.query('INSERT INTO sandook_changes (fileid) SELECT fileid FROM oc_filecache WHERE storage = $1', [storage]);
+    }
+    for (const { storage, library_id: id } of known.filter((library) => !sources.some((source) => source.storage === library.storage))) {
+      await this.#callAsAdmin('DELETE', `/libraries/${id}`);
+      await this.#nextcloud.query('DELETE FROM sandook_libraries WHERE storage = $1', [storage]);
+    }
+  }
+
+  // files
+
+  /** Works out where each changed file should be in Immich. */
+  async #readChanges() {
+    const client = await this.#nextcloud.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows: changes } = await client.query(
+        'DELETE FROM sandook_changes WHERE id IN (SELECT id FROM sandook_changes ORDER BY id LIMIT $1) RETURNING fileid',
+        [BATCH],
+      );
+      if (changes.length === 0) {
+        await client.query('COMMIT');
+        return false;
+      }
+      const ids = [...new Set(changes.map(({ fileid }) => fileid))];
+      // A file outside the visible folder, such as in the trash, keeps its place in Immich but is not shown.
+      await client.query(
+        `INSERT INTO sandook_files AS files (fileid, path, is_shown, modified)
+        SELECT cache.fileid,
+          CASE WHEN libraries.root IS NULL THEN NULL ELSE libraries.root || '/' || cache.path END,
+          libraries.root IS NOT NULL AND (libraries.inside = '' OR starts_with(cache.path, libraries.inside || '/')),
+          cache.mtime
+        FROM oc_filecache AS cache
+        INNER JOIN oc_mimetypes AS types ON types.id = cache.mimetype
+        LEFT JOIN sandook_libraries AS libraries ON libraries.storage = cache.storage
+        WHERE cache.fileid = ANY($1::bigint[]) AND (types.mimetype LIKE 'image/%' OR types.mimetype LIKE 'video/%')
+          AND (libraries.root IS NOT NULL OR EXISTS (SELECT 1 FROM sandook_files AS seen WHERE seen.fileid = cache.fileid))
+        ON CONFLICT (fileid) DO UPDATE SET path = excluded.path, is_shown = excluded.is_shown, modified = excluded.modified, is_settled = false, tries = 0, next_try = now()`,
+        [ids],
+      );
+      await client.query(
+        `UPDATE sandook_files SET path = NULL, is_shown = false, is_settled = false, tries = 0, next_try = now()
+        WHERE fileid = ANY($1::bigint[]) AND NOT EXISTS (SELECT 1 FROM oc_filecache AS cache WHERE cache.fileid = sandook_files.fileid)`,
+        [ids],
+      );
+      await client.query('COMMIT');
+      return true;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  /** Makes Immich match, and keeps trying the files it isn't finished with. */
+  async #settle() {
+    const { rows: files } = await this.#nextcloud.query('SELECT * FROM sandook_files WHERE NOT is_settled ORDER BY next_try LIMIT $1', [BATCH]);
+    if (files.length === 0) {
+      return;
+    }
+    const { rows: libraries } = await this.#nextcloud.query('SELECT * FROM sandook_libraries');
+    const { rows: assets } = await this.#immich.query(
+      'SELECT id, "originalPath" AS path, "libraryId", "isOffline", "fileModifiedAt" AS modified FROM asset WHERE id = ANY($1::uuid[]) OR ("libraryId" IS NOT NULL AND "originalPath" = ANY($2::text[]))',
+      [files.flatMap((file) => file.asset_id ?? []), files.flatMap((file) => file.path ?? [])],
+    );
+    const { rows: taken } = await this.#nextcloud.query('SELECT asset_id AS id, fileid FROM sandook_files WHERE asset_id = ANY($1::uuid[])', [assets.map(({ id }) => id)]);
+    const byId = new Map(assets.map((asset) => [asset.id, asset]));
+    const byPath = new Map(assets.map((asset) => [asset.path, asset]));
+    const holders = new Map(taken.map(({ id, fileid }) => [id, fileid]));
+    const findLibrary = (path) => libraries.find(({ root }) => path.startsWith(`${root}/`));
+
+    const done = [];
+    const moved = [];
+    const imports = new Map();
+    const refreshed = [];
+    const removed = [];
+    const waiting = [];
+    const now = Date.now();
+    for (const file of files) {
+      const atPath = file.path ? byPath.get(file.path) : undefined;
+      const isFree = atPath && (holders.get(atPath.id) ?? file.fileid) === file.fileid;
+      const asset = byId.get(file.asset_id) ?? (isFree ? atPath : undefined);
+      if (asset) {
+        holders.set(asset.id, file.fileid);
+      }
+      const settled = { fileid: file.fileid, assetId: asset?.id ?? null, path: file.path, modified: file.modified, isShown: file.is_shown };
+      if (!file.path) {
+        if (asset) {
+          removed.push(asset.id);
+        }
+        done.push({ ...settled, assetId: null });
+      } else if (asset && atPath && atPath.id !== asset.id && !holders.has(atPath.id)) {
+        // Immich read the file by itself while it was being moved. The photo it already knew stays.
+        removed.push(atPath.id);
+        holders.set(atPath.id, null);
+        waiting.push({ ...settled, isWaiting: true });
+      } else if (asset) {
+        const library = findLibrary(file.path);
+        if (asset.path !== file.path || asset.isOffline === file.is_shown || asset.libraryId !== library.library_id) {
+          moved.push({ id: asset.id, path: file.path, isShown: file.is_shown, library });
+        }
+        // Nextcloud and Windows can differ by part of a second.
+        if (file.is_shown && Math.abs(asset.modified.valueOf() / 1000 - Number(file.modified)) > 2 && file.tries < 2) {
+          refreshed.push(asset.id);
+          waiting.push({ ...settled, isWaiting: true });
+        } else {
+          done.push(settled);
+        }
+      } else if (!file.is_shown || file.tries >= MOST_TRIES) {
+        done.push(settled);
+      } else if (file.next_try.valueOf() <= now) {
+        const library = findLibrary(file.path);
+        imports.set(library.library_id, [...(imports.get(library.library_id) ?? []), file.path]);
+        waiting.push({ ...settled, isWaiting: true });
+      }
+    }
+
+    await this.#relocate(moved);
+    const jobs = [...imports].map(([libraryId, paths]) => ({ name: 'LibrarySyncFiles', data: { libraryId, paths } }));
+    // With no paths this job only puts photos in the right folder.
+    const movedLibraries = new Set(moved.filter(({ isShown }) => isShown).map(({ library }) => library.library_id));
+    jobs.push(...[...movedLibraries].filter((id) => !imports.has(id)).map((libraryId) => ({ name: 'LibrarySyncFiles', data: { libraryId, paths: [] } })));
+    await this.#queue.addBulk(jobs);
+    await this.#sidecars.addBulk(refreshed.map((id) => ({ name: 'SidecarCheck', data: { id, source: 'upload' } })));
+    await this.#background.addBulk(removed.map((id) => ({ name: 'AssetDelete', data: { id, deleteOnDisk: false } })));
+
+    // Only when the file has not changed again meanwhile.
+    await this.#nextcloud.query(
+      `UPDATE sandook_files AS files SET asset_id = coalesce(done."assetId", CASE WHEN done.path IS NULL THEN NULL ELSE files.asset_id END), is_settled = NOT coalesce(done."isWaiting", false),
+        tries = files.tries + coalesce(done."isWaiting", false)::integer, next_try = now() + make_interval(secs => ${FIRST_RETRY_MS / 1000} * (files.tries + 1))
+      FROM json_to_recordset($1::json) AS done(fileid bigint, "assetId" uuid, path text, modified bigint, "isShown" boolean, "isWaiting" boolean)
+      WHERE files.fileid = done.fileid AND files.path IS NOT DISTINCT FROM done.path AND files.modified = done.modified AND files.is_shown = done."isShown"`,
+      [JSON.stringify([...done, ...waiting])],
+    );
+    await this.#nextcloud.query('DELETE FROM sandook_files WHERE is_settled AND path IS NULL');
+    if (files.length === BATCH && done.length > 0) {
+      this.#isWanted = true;
+    }
+  }
+
+  /** Tells Immich the new place of photos it already knows. */
+  async #relocate(moved) {
+    if (moved.length === 0) {
+      return;
+    }
+    const client = await this.#immich.connect();
+    try {
+      await client.query('BEGIN');
+      const ids = moved.map(({ id }) => id);
+      // Two files can swap names, so every photo first gives up its old place.
+      await client.query(`UPDATE asset SET checksum = decode(md5(id::text), 'hex') WHERE id = ANY($1::uuid[])`, [ids]);
+      await client.query('DELETE FROM folder_asset WHERE "assetId" = ANY($1::uuid[])', [ids]);
+      await client.query(`UPDATE asset_face SET "personGroupId" = NULL FROM asset, library
+        WHERE asset_face."assetId" = asset.id AND asset.id = ANY($1::uuid[]) AND library.id = ANY($2::uuid[]) AND library."ownerId" <> asset."ownerId"
+          AND library.id = (SELECT target.library FROM unnest($1::uuid[], $2::uuid[]) AS target(id, library) WHERE target.id = asset.id)`, [ids, moved.map(({ library }) => library.library_id)]);
+      await client.query(
+        `UPDATE asset SET "originalPath" = target.path, "originalFileName" = CASE WHEN target.shown THEN substring(target.path from '[^/]*$') ELSE "originalFileName" END,
+          checksum = decode(target.checksum, 'hex'), "checksumAlgorithm" = 'sha1-path', "libraryId" = library.id, "ownerId" = library."ownerId", "isExternal" = true,
+          "isOffline" = NOT target.shown, "deletedAt" = CASE WHEN NOT target.shown THEN coalesce(asset."deletedAt", now()) WHEN asset.status = 'trashed' THEN asset."deletedAt" END
+        FROM unnest($1::uuid[], $2::text[], $3::text[], $4::uuid[], $5::boolean[]) AS target(id, path, checksum, library, shown)
+        INNER JOIN library ON library.id = target.library
+        WHERE asset.id = target.id`,
+        [ids, moved.map(({ path }) => path), moved.map(({ path }) => getChecksum(path).toString('hex')), moved.map(({ library }) => library.library_id), moved.map(({ isShown }) => isShown)],
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  // sharing
+
+  /** Who may see which folder, straight from Nextcloud. */
+  async #getWantedShares() {
+    const [{ rows: people }, { rows: libraries }, { rows: members }, { rows: shares }, { rows: mounts }, { rows: choices }] = await Promise.all([
+      this.#nextcloud.query('SELECT uid, immich_id AS id FROM sandook_people'),
+      this.#nextcloud.query('SELECT * FROM sandook_libraries'),
+      this.#nextcloud.query('SELECT gid, uid FROM oc_group_user'),
+      this.#nextcloud.query(`
+        SELECT share.id, share.share_type AS type, share.share_with AS "sharedWith", share.parent, share.permissions, share.accepted, share.file_source AS fileid, cache.storage, cache.path,
+          coalesce(share.attributes::text, '') AS attributes
+        FROM oc_share AS share INNER JOIN oc_filecache AS cache ON cache.fileid = share.file_source
+        WHERE share.share_type IN (${Object.values(SHARE).join()}) AND share.item_type = 'folder' AND (share.expiration IS NULL OR share.expiration > now())`),
+      this.#nextcloud.query(`
+        SELECT config.value AS folder, applicable.type, applicable.value FROM oc_external_mounts AS mounts
+        INNER JOIN oc_external_config AS config ON config.mount_id = mounts.mount_id AND config.key = 'datadir'
+        LEFT JOIN oc_external_applicable AS applicable ON applicable.mount_id = mounts.mount_id
+        WHERE mounts.type = 1 AND mounts.storage_backend = 'local'`),
+      this.#nextcloud.query('SELECT * FROM sandook_choices'),
+    ]);
+    const ids = new Map(people.map(({ uid, id }) => [uid, id]));
+    const isInTimeline = new Map(choices.map(({ fileid, uid, is_shown }) => [`${fileid} ${uid}`, is_shown]));
+    const wanted = new Map();
+    const add = ({ libraryId, path, uid, fileid, canDownload = true }) => {
+      const userId = ids.get(uid);
+      if (!userId) {
+        return;
+      }
+      const key = `${libraryId} ${path} ${userId}`;
+      const before = wanted.get(key);
+      wanted.set(key, {
+        ...{ libraryId, path, userId },
+        canDownload: canDownload || before?.canDownload === true,
+        inTimeline: isInTimeline.get(`${fileid} ${uid}`) === true || before?.inTimeline === true,
+      });
+    };
+    const getMembers = (gid) => members.filter((member) => member.gid === gid).map(({ uid }) => uid);
+
+    for (const share of shares) {
+      const library = libraries.find(({ storage }) => storage === share.storage);
+      if (!library || (share.permissions & PERMISSION_READ) === 0 || share.type === SHARE.memberOfGroup || (share.type === SHARE.user && share.accepted !== 1)) {
+        continue;
+      }
+      const own = shares.filter((other) => other.type === SHARE.memberOfGroup && other.parent === share.id);
+      const hasLeft = (uid) => own.some((other) => other.sharedWith === uid && (other.permissions === 0 || other.accepted === 2));
+      const receivers = share.type === SHARE.user ? [share.sharedWith] : getMembers(share.sharedWith).filter((uid) => !hasLeft(uid));
+      const canDownload = !/"key"\s*:\s*"download"[^}]*"(?:value|enabled)"\s*:\s*false|\["permissions","download",false\]/.test(share.attributes);
+      for (const uid of receivers.filter((receiver) => receiver !== library.uid)) {
+        add({ libraryId: library.library_id, path: joinPath(library.root, share.path), uid, fileid: share.fileid, canDownload });
+      }
+    }
+
+    const { rows: roots } = await this.#nextcloud.query(`SELECT fileid, storage FROM oc_filecache WHERE path = '' AND storage = ANY($1::bigint[])`, [libraries.map(({ storage }) => storage)]);
+    for (const { folder, type, value } of mounts) {
+      const library = libraries.find(({ uid, root }) => uid === null && root === withoutEndSlash(folder));
+      const fileid = roots.find(({ storage }) => storage === library?.storage)?.fileid;
+      const receivers = type === null || type === APPLIES_TO.everyone ? people.map(({ uid }) => uid) : type === APPLIES_TO.group ? getMembers(value) : [value];
+      for (const uid of library ? receivers : []) {
+        add({ libraryId: library.library_id, path: library.root, uid, fileid });
+      }
+    }
+    return { wanted, libraryIds: libraries.map((library) => library.library_id) };
+  }
+
+  async #syncShares() {
+    const { wanted, libraryIds } = await this.#getWantedShares();
+    const { rows: folders } = await this.#immich.query('SELECT id, "libraryId", path FROM folder WHERE "libraryId" = ANY($1::uuid[]) AND "deletedAt" IS NULL AND path = ANY($2::text[])', [
+      libraryIds,
+      [...wanted.values()].map(({ path }) => path),
+    ]);
+    const target = [...wanted.values()].flatMap(({ libraryId, path, ...access }) => {
+      const folder = folders.find((other) => other.libraryId === libraryId && other.path === path);
+      return folder ? [{ folderId: folder.id, ...access }] : []; // without photos there is nothing to share yet
+    });
+    const client = await this.#immich.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `DELETE FROM folder_user USING folder WHERE folder.id = folder_user."folderId" AND folder."libraryId" = ANY($1::uuid[])
+          AND NOT EXISTS (SELECT 1 FROM json_to_recordset($2::json) AS wanted("folderId" uuid, "userId" uuid) WHERE wanted."folderId" = folder_user."folderId" AND wanted."userId" = folder_user."userId")`,
+        [libraryIds, JSON.stringify(target)],
+      );
+      await client.query(
+        `INSERT INTO folder_user ("folderId", "userId", "canDownload", "inTimeline")
+        SELECT "folderId", "userId", "canDownload", "inTimeline" FROM json_to_recordset($1::json) AS wanted("folderId" uuid, "userId" uuid, "canDownload" boolean, "inTimeline" boolean)
+        ON CONFLICT ("folderId", "userId") DO UPDATE SET "canDownload" = excluded."canDownload", "inTimeline" = excluded."inTimeline"
+        WHERE (folder_user."canDownload", folder_user."inTimeline") IS DISTINCT FROM (excluded."canDownload", excluded."inTimeline")`,
+        [JSON.stringify(target)],
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  // questions from the Nextcloud app, on this PC only
+
+  async #listen(port) {
+    const expected = Buffer.from(`Bearer ${this.#secret}`);
+    const answers = {
+      'POST /session': async ({ uid }) => {
+        const token = await this.#openSession(String(uid));
+        return token ? { token } : undefined;
+      },
+      'POST /sign-out': async ({ token }) => {
+        await this.#call('POST', '/auth/logout', undefined, String(token)).catch(() => {});
+        return {};
+      },
+      'PUT /choices': async ({ uid, fileId, isShown }) => {
+        await this.#nextcloud.query('INSERT INTO sandook_choices VALUES ($1, $2, $3) ON CONFLICT (fileid, uid) DO UPDATE SET is_shown = excluded.is_shown', [Number(fileId), String(uid), isShown === true]);
+        this.wake();
+        await this.#running;
+        return {};
+      },
+    };
+    this.#server = createServer(async (request, response) => {
+      const given = Buffer.from(request.headers.authorization ?? '');
+      const answer = answers[`${request.method} ${request.url}`];
+      if (!answer || given.length !== expected.length || !timingSafeEqual(given, expected)) {
+        response.writeHead(404).end();
+        return;
+      }
+      try {
+        let text = '';
+        for await (const chunk of request.setEncoding('utf8')) {
+          text += chunk;
+        }
+        const result = await answer(JSON.parse(text));
+        response.writeHead(result ? 200 : 403, { 'content-type': 'application/json' }).end(JSON.stringify(result ?? {}));
+      } catch (error) {
+        this.#log(`bridge: ${error.stack}`);
+        response.writeHead(500).end();
+      }
+    });
+    await new Promise((resolve, reject) => {
+      this.#server.once('error', reject);
+      this.#server.listen(port, '127.0.0.1', resolve);
+    });
+  }
+}
