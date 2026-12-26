@@ -21,8 +21,8 @@ Copy-Item $runtime "$App\node"
 Copy-Item $runtime "$App\php"
 
 Copy-Item "$windows\ui", "$windows\runtime", "$repository\bridge" $App -Recurse
-Copy-Item "$repository\app\*" "$App\nextcloud\apps" -Recurse
-tar -xf "$Parts\pages.tar" -C "$App\nextcloud\apps\sandook"
+Copy-Item "$repository\app\*" "$App\site\apps" -Recurse
+tar -xf "$Parts\pages.tar" -C "$App\site\apps\sandook"
 Copy-Item "$PSScriptRoot\icon.svg" "$App\ui\logo.svg"
 Copy-Item "$windows\LICENSE" "$App\licenses\Sandook.txt"
 Copy-Item "$windows\THIRD-PARTY.md" "$App\licenses"

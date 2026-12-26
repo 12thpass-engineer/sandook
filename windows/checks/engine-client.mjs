@@ -1,4 +1,4 @@
-// Runs the engine and plays the part of NextcloudServer.exe for the checks, and talks to Nextcloud like its apps do.
+// Runs the engine and plays the part of Sandook.exe for the checks, and talks to Nextcloud like its apps do.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import path from 'node:path';

@@ -1,6 +1,7 @@
 // Checks that installing a new version over an old one keeps everything.
 // Usage: node update.mjs before|after <installed app> <work folder> <folder with samples>
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { HARDWARE, createClient, createReport, loadModules, openPhotos, people, startEngine, startSandook, until } from './setup.mjs';
@@ -51,6 +52,15 @@ if (moment === 'before') {
     ({ url } = status);
     note(`the first start after the update took ${((Date.now() - startedAt) / 1000).toFixed(0)} s`);
   }, { isEssential: true });
+
+  await step('nothing is left under the old names', async () => {
+    assert.ok(!existsSync(path.join(app, 'nextcloud')), 'the old program folder is gone');
+    assert.ok(existsSync(path.join(app, 'site', 'version.php')));
+    const { nextcloud } = await engine.call('check', {});
+    assert.ok(!existsSync(path.join(nextcloud.dataFolder, '..', 'system', 'logs', 'nextcloud.log')), 'the old log has its new name');
+    const logo = await fetch(`${url}/index.php/apps/theming/image/logo`);
+    assert.equal(logo.status, 200, 'the logo is still there');
+  });
 
   await step('files, shares and links are still there', async () => {
     const [asha, ben] = ['asha', 'ben'].map((name) => createClient(url, people[name]));

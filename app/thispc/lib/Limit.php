@@ -26,7 +26,7 @@ class Limit {
 
 	/** The space that is left within the limit, or a negative number if there is no limit. */
 	public function getFree(): int {
-		$file = $this->config->getSystemValue('nextcloud_server_for_windows', [])['policyFile'] ?? null;
+		$file = $this->config->getSystemValue('sandook_for_windows', [])['policyFile'] ?? null;
 		$content = is_string($file) ? @file_get_contents($file) : false;
 		$policy = $content === false ? null : json_decode($content, true);
 		if (!is_array($policy) || !isset($policy['limitBytes'])) {

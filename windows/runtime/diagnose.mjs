@@ -29,7 +29,7 @@ const readEnd = async (file) => {
 /** Takes out names of files, folders and addresses. What stays is where in the program it happened. */
 export const mask = (text) =>
   String(text)
-    .replaceAll(/[a-z]:[\\/](?:[^"'\n:*?<>|]*?[\\/])?(nextcloud[\\/](?:lib|core|apps|3rdparty)[\\/][^\s"'()]*)/gi, '$1')
+    .replaceAll(/[a-z]:[\\/](?:[^"'\n:*?<>|]*?[\\/])?((?:nextcloud|site)[\\/](?:lib|core|apps|3rdparty)[\\/][^\s"'()]*\.php)/gi, '$1')
     .replaceAll(/[a-z]:[\\/][^"'\n:*?<>|]*/gi, '(folder)')
     .replaceAll(/(["'])\/[^"'\n]*\1/g, '(file)')
     .replaceAll(/\/files\/[^\s"']*/g, '/files/(file)')
@@ -46,7 +46,7 @@ export const readErrors = async (logs, since = Date.now() - DAY) => {
     kind.lastAt = Math.max(kind.lastAt, at);
     kinds.set(key, kind);
   };
-  for (const line of (await readEnd(path.join(logs, 'nextcloud.log'))).split('\n')) {
+  for (const line of (await readEnd(path.join(logs, 'site.log'))).split('\n')) {
     try {
       const { level, time, app, message, exception } = JSON.parse(line);
       const at = Date.parse(time);

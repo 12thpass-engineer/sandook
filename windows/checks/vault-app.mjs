@@ -90,7 +90,7 @@ const useWebsite = async (client, addresses) => {
 };
 const showErrors = async () => {
   for (const letter of 'VWXYZUTSR') {
-    const log = await readFile(`${letter}:\\Sandook\\system\\logs\\nextcloud.log`, 'utf8').catch(() => '');
+    const log = await readFile(`${letter}:\\Sandook\\system\\logs\\site.log`, 'utf8').catch(() => '');
     for (const line of log.split('\n').filter(Boolean)) {
       const { level, message, url, exception } = JSON.parse(line);
       if (level >= 3) {
