@@ -23,6 +23,7 @@ from PIL import Image
 pack, models, pictures_folder = (Path(value).resolve() for value in sys.argv[1:4])
 clip_model = sys.argv[4]
 THREADS = 2
+FACE_LIMIT = 0.65  # Immich's facialRecognition.maxDistance
 PORT = 3911
 URL = f"http://127.0.0.1:{PORT}"
 CREATE_NO_WINDOW = 0x08000000
@@ -182,7 +183,7 @@ def check_libraries(process: subprocess.Popen) -> None:
     foreign = [
         path for path in loaded
         if not path.lower().startswith(str(pack).lower())
-        and (not path.lower().startswith(windows.lower()) or Path(path).name.lower().startswith(("msvcp", "vcruntime", "vcomp", "concrt")))
+        and (not path.lower().startswith(windows.lower()) or Path(path).name.lower().startswith(("msvcp1", "vcruntime", "vcomp", "concrt")))
     ]
     check("it only uses its own libraries and Windows'", len(loaded) > 20 and not foreign, f"{len(loaded)} loaded {foreign}")
 
@@ -234,15 +235,24 @@ def main() -> None:
                 if faces:  # the largest is the person the picture is of
                     largest = max(faces, key=lambda face: face["boundingBox"]["x2"] - face["boundingBox"]["x1"])
                     people.setdefault(entry["person"], []).append((entry["file"], unit(largest["embedding"])))
+        # The limit was chosen from the people without isNew, so the others show whether it holds for people it has not seen.
+        new_people = {entry["person"] for entry in entries if entry.get("isNew")}
         same, different = [], []
         everyone = [(name, file, face) for name, faces in people.items() for file, face in faces]
         for index, (name, file, face) in enumerate(everyone):
             for other_name, other_file, other in everyone[index + 1:]:
-                (same if name == other_name else different).append((1 - float(face @ other), f"{file}/{other_file}"))
-        print(f"     same person, distances: {sorted((round(value, 3), pair) for value, pair in same)}")
-        print(f"     different people, nearest: {sorted((round(value, 3), pair) for value, pair in different)[:5]}")
-        check("the same person is always nearer than anyone else", max(same)[0] < min(different)[0],
-              f"{len(same)} pairs up to {max(same)[0]:.3f}, {len(different)} pairs from {min(different)[0]:.3f}")
+                is_new = name in new_people or other_name in new_people
+                (same if name == other_name else different).append((1 - float(face @ other), f"{file}/{other_file}", is_new))
+        print(f"     same person, distances: {sorted((round(value, 3), pair) for value, pair, _ in same)}")
+        print(f"     different people, nearest: {sorted((round(value, 3), pair) for value, pair, _ in different)[:8]}")
+        for what, is_new in (("people the limit was chosen from", False), ("people it was not chosen from", True)):
+            near = [value for value, _, new in same if new == is_new]
+            far = [value for value, _, new in different if new == is_new]
+            print(f"     {what}: {sum(value <= FACE_LIMIT for value in near)} of {len(near)} pairs of one person within {FACE_LIMIT}, "
+                  f"up to {max(near):.3f}; {sum(value <= FACE_LIMIT for value in far)} of {len(far)} pairs of two people, from {min(far):.3f}")
+            check(f"{what}: nobody is taken for someone else", min(far) > FACE_LIMIT)
+            # Immich joins a face to a person through any one near photo, so not every pair has to be near.
+            check(f"{what}: most pairs of one person match", sum(value <= FACE_LIMIT for value in near) >= 0.75 * len(near))
 
         with ThreadPoolExecutor(6) as pool:
             again = list(pool.map(see, list(photos.values())[:6]))

@@ -288,7 +288,7 @@ index 8f96a29..ea4b110 100644
  
  
 diff --git a/machine-learning/immich_ml/sessions/prepare.py b/machine-learning/immich_ml/sessions/prepare.py
-index d2f974d..6f27502 100644
+index d2f974d..84b0371 100644
 --- a/machine-learning/immich_ml/sessions/prepare.py
 +++ b/machine-learning/immich_ml/sessions/prepare.py
 @@ -1,9 +1,8 @@
@@ -302,12 +302,16 @@ index d2f974d..6f27502 100644
  
  import onnx
  from google.protobuf.message import DecodeError
-@@ -14,11 +13,27 @@ from onnxruntime.capi.onnxruntime_pybind11_state import InvalidProtobuf, NoSuchF
+@@ -14,11 +13,31 @@ from onnxruntime.capi.onnxruntime_pybind11_state import InvalidProtobuf, NoSuchF
  from ..config import settings
  from .ort import UNREADABLE, GraphSpec, Manifest, fresh
  
 +if sys.platform == "win32":
 +    import msvcrt
++
++    import onnxruntime
++
++    onnxruntime.set_default_logger_severity(3)  # its warning about this very file would be UTF-16 in the log
 +
 +    def lock_file(file: TextIO) -> None:
 +        while True:
