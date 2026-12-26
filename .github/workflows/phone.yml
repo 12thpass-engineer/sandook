@@ -12,10 +12,13 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 env:
   FLUTTER_VERSION: 3.50.4
   FLUTTER_COMMIT: fd84ba6db81a704a5cc59ea539c3ecc244c930b3
+  # what everyone may know of the key the app is signed with
+  FINGERPRINT: 8c6452ee728d19ee8c225795a4ebfe00c9d1c5dac8ace804b8d37aa53bc080ec
 
 jobs:
   app:
@@ -46,9 +49,25 @@ jobs:
           path: phone/test/pictures
       - name: Build
         run: |
-          flutter build apk --release
+          flutter build apk --release --build-number "$GITHUB_RUN_NUMBER"
           mkdir -p "$RUNNER_TEMP/apk"
           cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/apk/Sandook-phone.apk"
+      # Android only takes a newer version over an older one when both have the same signature. Only this step gets the key.
+      - name: Sign
+        if: github.ref == 'refs/heads/main'
+        env:
+          PHONE_KEY: ${{ secrets.PHONE_KEY }}
+          PHONE_KEY_PASSWORD: ${{ secrets.PHONE_KEY_PASSWORD }}
+        run: |
+          key="$RUNNER_TEMP/sandook-phone.p12"
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printf %s "$PHONE_KEY" | base64 -d > "$key")
+          signer="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner"
+          apk="$RUNNER_TEMP/apk/Sandook-phone.apk"
+          "$signer" sign --ks "$key" --ks-type PKCS12 --ks-pass env:PHONE_KEY_PASSWORD "$apk"
+          rm -f "$apk.idsig"
+          "$signer" verify --print-certs "$apk" | tee "$RUNNER_TEMP/certificate.txt"
+          grep -q "certificate SHA-256 digest: $FINGERPRINT" "$RUNNER_TEMP/certificate.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Sandook-phone
@@ -112,6 +131,18 @@ jobs:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: Sandook-phone
+      - name: Get the version before
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run="$(gh run list -R "$GITHUB_REPOSITORY" -w phone.yml -b main -s success -L 1 --json databaseId -q '.[0].databaseId')"
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n Sandook-phone -D before
+          signer="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner"
+          if "$signer" verify --print-certs before/Sandook-phone.apk | grep -q "certificate SHA-256 digest: $FINGERPRINT"; then
+            mv before/Sandook-phone.apk before.apk
+          else
+            echo "::notice::The version before had another signature, so updating from it is not checked."
+          fi
       - name: Allow the emulator to use the processor directly
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -123,7 +154,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           script: |
-            adb install Sandook-phone.apk
+            if [ -f before.apk ]; then adb install before.apk && adb install -r Sandook-phone.apk && echo 'updated over the version before'; else adb install Sandook-phone.apk; fi
             adb shell am start -W -n app.sandook.phone/.MainActivity
             sleep 15
             adb exec-out screencap -p > emulator-light.png
