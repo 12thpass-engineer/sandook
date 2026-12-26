@@ -18,7 +18,7 @@ const STATIC = 'css|js|mjs|svg|gif|ico|jpg|jpeg|png|webp|avif|html|ttf|otf|woff2
 const quote = (value) => `"${toForwardSlashes(value)}"`;
 
 export const formatWebServer = ({ app, port, phpPort, chatPort, photoPort, logFile, storageFolder, https }) => {
-  const root = path.join(app, 'nextcloud');
+  const root = path.join(app, 'site');
   const files = (folder) => `
 		root * ${quote(folder)}
 		header Cache-Control "public, max-age=15778463"

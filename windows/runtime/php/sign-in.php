@@ -32,4 +32,4 @@ $result = $user === false || !$user->isEnabled()
 		'name' => $user->getDisplayName(),
 	];
 
-echo "\nnextcloud-server:" . json_encode($result, JSON_THROW_ON_ERROR) . "\n";
+echo "\nsandook:" . json_encode($result, JSON_THROW_ON_ERROR) . "\n";

@@ -17,12 +17,22 @@ function Wait-Until([string] $What, [int] $Seconds, [scriptblock] $Check) {
 }
 function Test-Sandook { try { (Invoke-RestMethod 'http://127.0.0.1:8282/status.php' -TimeoutSec 5).installed -eq $true } catch { $false } }
 
+# what an older version had, which the installer has to take away
+New-Item -ItemType Directory -Force "$app\nextcloud" | Out-Null
+Set-Content "$app\nextcloud\old.php" 'old'
+
 $watch = [Diagnostics.Stopwatch]::StartNew()
 $install = Start-Process $Setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
 Assert-That ($install.ExitCode -eq 0) "the installer ended with $($install.ExitCode)"
 Assert-That (Test-Path "$app\Sandook.exe") 'Sandook.exe is missing after installing'
 Assert-That (Test-Path $shortcut) 'the Start menu entry is missing'
 "ok   installs in {0:n0} seconds, without administrator rights" -f $watch.Elapsed.TotalSeconds
+
+Assert-That (-not (Test-Path "$app\nextcloud")) 'the program folder of the old version is still there'
+Assert-That (-not (Test-Path "$app\site\core\skeleton")) 'sample files for new accounts are in the package'
+$named = @(Get-ChildItem $app -Recurse -Filter '*nextcloud*' | Where-Object { $_.FullName -notlike "$app\site\*" -and $_.FullName -notlike "$app\licenses\*" })
+Assert-That ($named.Count -eq 0) "installed under the old name: $($named.FullName -join ', ')"
+'ok   nothing is installed under another product''s name'
 
 $folder = (Get-Content "$Data\location.json" -Raw | ConvertFrom-Json).folder
 $before = (Get-ChildItem $folder -Recurse -File -Exclude *.log).Count

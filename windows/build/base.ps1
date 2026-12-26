@@ -31,14 +31,20 @@ foreach ($item in $versions.programs) {
   }
 }
 foreach ($item in $versions.apps) {
-  tar -xzf (Join-Path $downloads $item.file) -C "$Out/nextcloud/apps"
+  tar -xzf (Join-Path $downloads $item.file) -C "$Out/site/apps"
 }
 
 # Only what is tested here is in the package. An app that is not there can't break anything.
 $kept = @($versions.keptApps) + @($versions.apps.id)
-foreach ($name in $kept) { if (-not (Test-Path "$Out/nextcloud/apps/$name/appinfo/info.xml")) { throw "$name is missing" } }
-Get-ChildItem "$Out/nextcloud/apps" -Directory | Where-Object Name -NotIn $kept | Remove-Item -Recurse -Force
+foreach ($name in $kept) { if (-not (Test-Path "$Out/site/apps/$name/appinfo/info.xml")) { throw "$name is missing" } }
+Get-ChildItem "$Out/site/apps" -Directory | Where-Object Name -NotIn $kept | Remove-Item -Recurse -Force
 "$($kept.Count) apps are left"
+
+# Nobody needs these here: sample files for new accounts (none are given out, see runtime/services.mjs), the manual (its
+# page is turned off), the web updater (this app brings new versions itself), an advert picture and source maps. The
+# integrity check is told the same list, see LEFT_OUT in runtime/php/windows.php.
+Remove-Item "$Out/site/core/skeleton", "$Out/site/core/doc", "$Out/site/updater", "$Out/site/core/img/nextcloud-office.svg" -Recurse
+Get-ChildItem "$Out/site" -Recurse -File | Where-Object Name -Match '\.(js|mjs|css)\.map(\.license)?$' | Remove-Item
 
 # A few classes of Nextcloud only expect file names as Linux writes them. They get a corrected copy, which the class
 # loader takes instead, so the files of Nextcloud itself stay as they were released. Each correction has to fit exactly.
@@ -47,28 +53,36 @@ $unixPaths = @{ from = '\\(FilesystemIterator|RecursiveDirectoryIterator)::SKIP_
 $corrections = @(
   @{ class = 'OC\DB\MigrationService'; file = 'lib/private/DB/MigrationService.php' } + $unixPaths
   @{ class = 'OC\DB\SchemaChecker'; file = 'lib/private/DB/SchemaChecker.php' } + $unixPaths
-  @{ class = 'OC\IntegrityCheck\Checker'; file = 'lib/private/IntegrityCheck/Checker.php' } + $unixPaths
+  @{ class = 'OC\IntegrityCheck\Checker'; file = 'lib/private/IntegrityCheck/Checker.php'
+    # what this package leaves out on purpose is not a fault
+    more = @(@{ from = '// Compare the list of files which are not identical'; to = 'foreach (array_keys($$expectedHashes) as $$name) {
+			if (preg_match(\SandookSite\LEFT_OUT, $$name) === 1 && !file_exists($$basePath . ''/'' . $$name)) {
+				unset($$expectedHashes[$$name]);
+			}
+		}
+
+		$0' }) } + $unixPaths
   # goes up through folders with dirname(), see below
   @{ class = 'OC\Files\SetupManager'; file = 'lib/private/Files/SetupManager.php'; from = '(?m)^use function dirname;\n'; to = '' }
   @{ class = 'OCA\Files_External\Controller\ApiController'; file = 'apps/files_external/lib/Controller/ApiController.php'; from = '\\dirname\('; to = 'dirname(' }
   # leaves out the settings pages a home doesn't need, see runtime/php/windows.php
-  @{ class = 'OCA\Settings\Controller\CommonSettingsTrait'; file = 'apps/settings/lib/Controller/CommonSettingsTrait.php'; from = 'foreach \(\$prioritizedSections as \$section\) \{'; to = "`$0`n`t`t`t`tif (!in_array(`$section->getID(), \NextcloudServer\SETTINGS_PAGES[`$type] ?? [], true)) {`n`t`t`t`t`tcontinue;`n`t`t`t`t}" }
+  @{ class = 'OCA\Settings\Controller\CommonSettingsTrait'; file = 'apps/settings/lib/Controller/CommonSettingsTrait.php'; from = 'foreach \(\$prioritizedSections as \$section\) \{'; to = "`$0`n`t`t`t`tif (!in_array(`$section->getID(), \SandookSite\SETTINGS_PAGES[`$type] ?? [], true)) {`n`t`t`t`t`tcontinue;`n`t`t`t`t}" }
   # a full path starts with a drive here
   @{ class = 'OC_Util'; file = 'lib/private/legacy/OC_Util.php'; from = '\$dataDirectory\[0\] !== ''/'''; to = "preg_match('#^[A-Za-z]:/#', `$dataDirectory) !== 1" }
   # moves between folders by treating the whole computer as one folder named "/", which has no place for drives
   @{ class = 'OC\Files\Storage\Local'; file = 'lib/private/Files/Storage/Local.php'; from = '\$fullPath = \$this->datadir \. \$path;'; to = "if (`$this->datadir === '/' && preg_match('#^[A-Za-z]:/#', `$path) === 1) {`n`t`t`treturn `$path;`n`t`t}`n`n`t`t`$0"
     more = @(
       # renaming fails while any program has a file in the folder open, which often only takes a moment
-      @{ from = 'if \(@rename\(\$absoluteSource, \$absoluteTarget\)\) \{'; to = 'if (\NextcloudServer\rename($$absoluteSource, $$absoluteTarget)) {' }
+      @{ from = 'if \(@rename\(\$absoluteSource, \$absoluteTarget\)\) \{'; to = 'if (\SandookSite\rename($$absoluteSource, $$absoluteTarget)) {' }
       # looks for the name in the folder above, which a whole drive does not have
       @{ from = '(public function file_exists\(string \$path\): bool \{\s*if \(\$this->caseInsensitive)\)'; to = '$1 && $$path !== '''' && $$path !== ''/'')' }
       # a copy of a folder that is in use could stay behind half finished
       @{ from = 'if \(!\$this->copy\(\$source, \$target\)\) \{'; to = "if (`$`$this->is_dir(`$`$source) && strcasecmp(substr(`$`$absoluteSource, 0, 2), substr(`$`$absoluteTarget, 0, 2)) === 0) {`n`t`t`t`treturn false;`n`t`t`t}`n`n`t`t`t`$0" }
     ) }
-  @{ class = ''; file = 'lib/composer/composer/ClassLoader.php'; from = 'public function findFile\(\$class\)\s*\{'; to = "`$0`n        if (isset(\NextcloudServer\CORRECTED[`$class])) {`n            return \NextcloudServer\CORRECTED[`$class];`n        }`n" }
+  @{ class = ''; file = 'lib/composer/composer/ClassLoader.php'; from = 'public function findFile\(\$class\)\s*\{'; to = "`$0`n        if (isset(\SandookSite\CORRECTED[`$class])) {`n            return \SandookSite\CORRECTED[`$class];`n        }`n" }
 )
 $list = foreach ($correction in $corrections) {
-  $code = [IO.File]::ReadAllText("$Out/nextcloud/$($correction.file)")
+  $code = [IO.File]::ReadAllText("$Out/site/$($correction.file)")
   foreach ($change in @($correction) + @($correction.more | Where-Object { $_ })) {
     if ([regex]::Matches($code, $change.from).Count -ne 1) { throw "$($correction.file) is not as expected: $($change.from)" }
     $code = [regex]::Replace($code, $change.from, $change.to)
@@ -78,12 +92,12 @@ $list = foreach ($correction in $corrections) {
   php -l "$Out/corrected/$name" | Out-Null
   if ($correction.class) { "`t'$($correction.class.Replace('\', '\\'))' => __DIR__ . '/$name'," }
 }
-[IO.File]::WriteAllText("$Out/corrected/classes.php", "<?php`n`n// Made by build/base.ps1.`n`nnamespace NextcloudServer;`n`nconst CORRECTED = [`n$($list -join "`n")`n];`n")
+[IO.File]::WriteAllText("$Out/corrected/classes.php", "<?php`n`n// Made by build/base.ps1.`n`nnamespace SandookSite;`n`nconst CORRECTED = [`n$($list -join "`n")`n];`n")
 
 # On Windows, PHP says that the folder above "/name" is "\". Nextcloud goes up until it reaches "/", which then never
 # comes. So every namespace that asks for the folder above gets a dirname() of its own that answers as on Linux.
 $spaces = [Collections.Generic.SortedSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-foreach ($file in grep -rlE '\bdirname\(' "$Out/nextcloud" "$Out/corrected" --include=*.php) {
+foreach ($file in grep -rlE '\bdirname\(' "$Out/site" "$Out/corrected" --include=*.php) {
   $code = [IO.File]::ReadAllText($file)
   $space = [regex]::Match($code, '(?m)^namespace\s+([\w\\]+)\s*[;{]')
   if ($space.Success -and $code -match '(?<![\\\w>:$])dirname\(' -and $file -notmatch '/(tests?|composer)/') { [void] $spaces.Add($space.Groups[1].Value) }
@@ -94,7 +108,7 @@ $functions = $spaces | ForEach-Object { "namespace $_ {`n`tfunction dirname(stri
 [IO.File]::WriteAllText("$Out/corrected/dirname.php", "<?php`n`n// Made by build/base.ps1.`n`n$($functions -join "`n")")
 php -l "$Out/corrected/dirname.php"
 'Places that this does not reach:'
-grep -rnE '\\dirname\(|use function dirname|PATHINFO_DIRNAME' "$Out/nextcloud/lib" "$Out/nextcloud/core" "$Out/nextcloud/apps" --include=*.php | grep -vE '/(vendor|composer|tests)/|__DIR__|__FILE__' | cut -c1-260 | sed "s|$Out/||" | head -40
+grep -rnE '\\dirname\(|use function dirname|PATHINFO_DIRNAME' "$Out/site/lib" "$Out/site/core" "$Out/site/apps" --include=*.php | grep -vE '/(vendor|composer|tests)/|__DIR__|__FILE__' | cut -c1-260 | sed "s|$Out/||" | head -40
 
 # PHP: the extensions go beside the others, and the libraries they need beside PHP itself
 foreach ($name in 'redis', 'imagick') {
@@ -116,7 +130,7 @@ foreach ($link in find $root -type l) {
 }
 
 $bundle = [ordered]@{
-  nextcloud = $versions.nextcloud
+  base = $versions.nextcloud
   sandook = $versions.sandook
   release = "$($versions.nextcloud)-$((Get-FileHash "$PSScriptRoot/versions.json").Hash.Substring(0, 8).ToLower())"
   neededApps = @('files_external', 'thispc', 'sandook')

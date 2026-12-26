@@ -251,7 +251,7 @@ export class Vault {
     }
     if (await isRunning('cppcryptfs.exe')) {
       // It only runs once for each Windows user, and would show this vault and the other one together.
-      throw new Error('Another app has an encrypted vault open, such as Nextcloud Server or Immich. Close that app, then try again.');
+      throw new Error('Another app has an encrypted vault open, for example another file or photo app. Close that app, then try again.');
     }
     const free = PREFERRED_LETTERS.filter((letter) => !existsSync(`${letter}:\\`));
     if (free.length === 0) {

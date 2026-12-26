@@ -216,6 +216,11 @@ export class Services {
       await mkdir(this.#folders[name], { recursive: true });
     }
 
+    // An older version gave the log another name.
+    for (const ending of ['log', 'log.1']) {
+      await rename(path.join(this.#folders.logs, `nextcloud.${ending}`), path.join(this.#folders.logs, `site.${ending}`)).catch(() => {});
+    }
+
     if (!existsSync(this.#folders.database)) {
       this.#setState('starting', 'Creating the database');
       await this.#createDatabase(secrets.databasePassword);
@@ -684,7 +689,7 @@ export class Services {
   #getConfig() {
     const { port, hosts, hasRoomForPreviews, host, country } = this.#config;
     return {
-      nextcloud_server_for_windows: host,
+      sandook_for_windows: host,
       trusted_domains: [...new Set(['localhost', '127.0.0.1', ...hosts])],
       'overwrite.cli.url': `http://localhost:${port}`,
       'htaccess.IgnoreFrontController': true,
@@ -697,7 +702,7 @@ export class Services {
       setup_create_db_user: false,
       // Without a folder for them, no app can be added or replaced, and the ones here are never updated on their own.
       appstoreenabled: false,
-      apps_paths: [{ path: toForwardSlashes(path.join(this.#app, 'nextcloud', 'apps')), url: '/apps', writable: false }],
+      apps_paths: [{ path: toForwardSlashes(path.join(this.#app, 'site', 'apps')), url: '/apps', writable: false }],
       sandook: { url: `http://127.0.0.1:${this.#ports.bridge}`, secret: this.#bridgeSecret },
       forbidden_filename_extensions: ['.filepart', '.part', ...PROGRAMS.map((ending) => `.${ending}`)],
       defaultapp: 'sandook,files',
@@ -709,7 +714,7 @@ export class Services {
       'memcache.locking': '\\OC\\Memcache\\Redis',
       redis: { host: '127.0.0.1', port: this.#queue.port, password: this.#secrets.queuePassword },
       tempdirectory: toForwardSlashes(this.#folders.temporary),
-      logfile: toForwardSlashes(path.join(this.#folders.logs, 'nextcloud.log')),
+      logfile: toForwardSlashes(path.join(this.#folders.logs, 'site.log')),
       log_rotate_size: MAX_LOG_BYTES,
       // Windows decides who can open a folder in another way than Linux, so Nextcloud can't check it.
       check_data_directory_permissions: false,
@@ -718,6 +723,13 @@ export class Services {
       serverid: 1,
       ...(country && { default_phone_region: country }),
       skeletondirectory: '',
+      // No advertising or links to other companies' apps on pages and in mails.
+      'simpleSignUpLink.shown': false,
+      customclient_desktop: '',
+      customclient_android: '',
+      customclient_fdroid: '',
+      customclient_ios: '',
+      customclient_ios_appid: '',
       templatedirectory: '',
       // This app brings new versions itself.
       'upgrade.disable-web': true,
@@ -751,7 +763,7 @@ export class Services {
       end: (program) => this.#endTree(program),
       launch: (port) =>
         this.#spawnLogged(name, path.join(this.#app, 'php', 'php-cgi.exe'), ['-b', `127.0.0.1:${port}`, '-c', this.php.iniFile], {
-          cwd: path.join(this.#app, 'nextcloud'),
+          cwd: path.join(this.#app, 'site'),
           env: { ...this.php.env, PHP_FCGI_CHILDREN: String(count), PHP_FCGI_MAX_REQUESTS: '1000' },
         }),
     });

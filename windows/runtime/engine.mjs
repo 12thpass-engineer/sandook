@@ -1,4 +1,4 @@
-// The part of the app without a window. NextcloudServer.exe starts it and talks to it through its input and output.
+// The part of the app without a window. Sandook.exe starts it and talks to it through its input and output.
 // Usage: node engine.mjs --data <folder with the pointer to the library>
 import { execFile } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -103,7 +103,8 @@ const getContent = () => (vault.isOpen ? path.join(vault.root, 'Sandook') : sett
 const CONTENT = ['data', 'photos', 'backups', ...['config', 'sessions', 'database', 'jobs', 'https'].map((name) => path.join('system', name))];
 const LEFTOVERS = [
   ...['temporary', 'web'],
-  ...['nextcloud', 'php', 'web', 'web-start', 'workers', 'chat', 'cache', 'jobs', 'photos', 'recognition', 'database', 'database-start'].flatMap((name) => [`logs/${name}.log`, `logs/${name}.log.old`]),
+  ...['site', 'nextcloud', 'php', 'web', 'web-start', 'workers', 'chat', 'cache', 'jobs', 'photos', 'recognition', 'database', 'database-start'].flatMap((name) => [`logs/${name}.log`, `logs/${name}.log.old`]),
+  'logs/site.log.1',
   'logs/nextcloud.log.1',
 ].map((name) => path.join('system', name));
 
@@ -274,7 +275,7 @@ const requireRoom = ({ leastBytes, mostBytes, drive }, limitBytes) => {
 };
 
 const requireWritableFolder = async (folder) => {
-  const probe = path.join(folder, `.nextcloud-check-${process.pid}`);
+  const probe = path.join(folder, `.sandook-check-${process.pid}`);
   try {
     await mkdir(folder, { recursive: true });
     await writeFile(probe, '');
@@ -465,7 +466,7 @@ const start = async ({ isRepairWanted = false } = {}) => {
     installedVersion,
     dataFolder,
     release: bundle.release,
-    version: bundle.nextcloud,
+    version: bundle.base,
     hosts: getHosts(),
     country: await getCountry(),
     hasRoomForPreviews: true,
@@ -492,8 +493,20 @@ const start = async ({ isRepairWanted = false } = {}) => {
       for (const [key, value] of [['name', 'Sandook'], ['primary_color', '#12473f'], ['background_color', '#f4f8f6'], ['background', 'backgroundColor']]) {
         await services.php.occ('theming:config', key, value);
       }
+      // Without these, pages and mails end with another product's name, motto and website.
+      for (const key of ['slogan', 'url', 'imprintUrl', 'privacyUrl']) {
+        await services.php.occ('theming:config', key, '');
+      }
+      await services.php.occ('config:app:set', 'theming', 'productName', '--value', 'Sandook');
+      // Chat would greet everyone with news and examples about another product.
+      await services.php.occ('config:app:set', 'spreed', 'changelog', '--value', 'no');
+      await services.php.occ('config:app:set', 'spreed', 'create_samples', '--value', '0', '--type', 'boolean');
+      // Public pages would offer to copy the folder to another server.
+      await services.php.occ('config:app:set', 'files_sharing', 'outgoing_server2server_share_enabled', '--value', 'no');
+      // The name an older version used for its own setting.
+      await services.php.occ('config:system:delete', 'nextcloud_server_for_windows');
       // Nextcloud only takes a path that starts with a slash, which Windows reads as a place on the drive of the app.
-      const logo = path.join(app, 'nextcloud', 'apps', 'sandook', 'img', 'logo.svg').replaceAll('\\', '/').slice(2);
+      const logo = path.join(app, 'site', 'apps', 'sandook', 'img', 'logo.svg').replaceAll('\\', '/').slice(2);
       await services.php.occ('theming:config', 'logo', logo).catch((error) => console.error(`The logo was not set: ${error.message}`));
       await settings.update({ preparedVersion: bundle.release });
     },
@@ -872,7 +885,7 @@ const methods = {
     channel.emit('usage', describeUsage());
   },
 
-  /** Asked by NextcloudServer.exe before it does something itself that the lock covers. */
+  /** Asked by Sandook.exe before it does something itself that the lock covers. */
   requireAccess: () => {},
 
   setLock: async ({ isLocked: isWanted }) => {

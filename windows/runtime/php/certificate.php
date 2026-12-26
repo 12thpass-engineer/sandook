@@ -40,4 +40,4 @@ try {
 	unlink($file);
 }
 
-echo "\nnextcloud-server:" . json_encode(['certificate' => $certificateText, 'key' => $keyText], JSON_THROW_ON_ERROR) . "\n";
+echo "\nsandook:" . json_encode(['certificate' => $certificateText, 'key' => $keyText], JSON_THROW_ON_ERROR) . "\n";

@@ -724,7 +724,7 @@ await step('Nextcloud\'s own list of files is sound', async () => {
 
 await step('the originals are untouched', async () => {
   assert.equal(hash(await readFile(path.join(nextcloud.home, 'data', 'asha', 'files', 'moved while off.jpg'))), hash(plain));
-  const log = await readFile(path.join(nextcloud.home, 'system', 'logs', 'nextcloud.log'), 'utf8').catch(() => '');
+  const log = await readFile(path.join(nextcloud.home, 'system', 'logs', 'site.log'), 'utf8').catch(() => '');
   const seen = new Map();
   for (const line of log.split('\n').filter(Boolean)) {
     const { level, app, message, exception } = JSON.parse(line);
@@ -804,6 +804,36 @@ await step('a whole drive can be connected', async () => {
   const { result: photo } = await ready(benPhotos, 'top.jpg');
   assert.ok((await benPhotos.getTimeline()).includes(photo.id));
   assert.ok((await benPhotos.json('GET', '/folders')).some(({ name }) => name === 'Summer'));
+});
+
+await step('pages do not show the name of what Sandook is built on', async () => {
+  const link = await asha.ocs('POST', '/apps/files_sharing/api/v1/shares', { path: '/For Ben and others', shareType: 3 });
+  const browser = await openBrowser();
+  const found = [];
+  try {
+    const { page } = await browser.signIn({ name: 'admin', password: nextcloud.adminPassword });
+    const look = async (address) => {
+      await page.goto(new URL(address, nextcloud.url).href);
+      await sleep(4000);
+      // The sentence that says where the code comes from, and under which licence, stays.
+      await page.addStyleTag({ content: '.development-notice { display: none !important; }' });
+      const text = `${await page.title()}\n${await page.evaluate(() => document.body.innerText)}`;
+      found.push(...text.split('\n').filter((line) => /nextcloud/i.test(line)).map((line) => `${address}: ${line.trim()}`));
+    };
+    for (const address of ['/apps/files/', '/settings/user', '/settings/user/security', '/settings/user/notifications', '/settings/user/language-locale', '/settings/user/theming', '/settings/admin/sharing', '/settings/users', '/apps/spreed/', '/apps/notes/']) {
+      await look(address);
+    }
+    await page.context().clearCookies();
+    for (const address of ['/login', link.url]) {
+      await look(address);
+    }
+  } finally {
+    await browser.close();
+  }
+  for (const line of found) {
+    note(line);
+  }
+  assert.deepEqual(found, []);
 });
 
 await step('settings a home does not need are gone', async () => {

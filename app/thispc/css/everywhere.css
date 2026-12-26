@@ -12,3 +12,9 @@ a[href$="/settings/apps"] {
 [data-cy-files-navigation-item="extstoragemounts"] {
 	display: none !important;
 }
+
+/* Hints and adverts about the product this is built on. The sentence about its origin and licence stays. */
+.development-notice > p:not(:nth-of-type(2)),
+#two-factor-auth > .settings-hint + .settings-hint {
+	display: none !important;
+}

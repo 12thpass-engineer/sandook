@@ -43,12 +43,15 @@ namespace {
 	}
 }
 
-namespace NextcloudServer {
+namespace SandookSite {
 	/** The settings pages that are shown. The rest is for companies, or is done in the window of this app. */
 	const SETTINGS_PAGES = [
 		'personal' => ['profile-contact', 'language-locale', 'security', 'notifications', 'theming'],
 		'admin' => ['sharing'],
 	];
+
+	/** Files of the release that build/base.ps1 leaves out of the package. */
+	const LEFT_OUT = '#^core/(doc/|skeleton/|img/nextcloud-office\.svg$)|\.(js|mjs|css)\.map(\.license)?$#';
 
 	/** Tries for eight seconds, but only on one drive, as moving to another drive needs a copy anyway. */
 	function rename(string $from, string $to): bool {
@@ -74,13 +77,13 @@ namespace NextcloudServer {
 
 namespace OC\Files\Storage {
 	function realpath(string $path): string|false {
-		return \NextcloudServer\realpath($path);
+		return \SandookSite\realpath($path);
 	}
 }
 
 namespace OC\Template {
 	function realpath(string $path): string|false {
-		return \NextcloudServer\realpath($path);
+		return \SandookSite\realpath($path);
 	}
 
 	/** Nextcloud goes up until it reaches "/", which on Windows would never come after "C:/". */

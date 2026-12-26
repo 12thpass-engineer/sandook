@@ -46,7 +46,7 @@ export const writeWhole = async (file, content) => {
   }
 };
 
-export const formatConfig = (values) => `<?php\n// Written by Nextcloud Server for Windows at every start. Changes here are lost.\n$CONFIG = ${literal(values)};\n`;
+export const formatConfig = (values) => `<?php\n// Written by Sandook at every start. Changes here are lost.\n$CONFIG = ${literal(values)};\n`;
 
 export const formatIni = (values) =>
   Object.entries(values)
@@ -55,7 +55,7 @@ export const formatIni = (values) =>
 
 /** The PHP settings Nextcloud's documentation asks for. */
 export const getIni = ({ app, folders, workerMemoryMb }) => {
-  const certificates = toForwardSlashes(path.join(app, 'nextcloud', 'resources', 'config', 'ca-bundle.crt'));
+  const certificates = toForwardSlashes(path.join(app, 'site', 'resources', 'config', 'ca-bundle.crt'));
   const temporary = toForwardSlashes(folders.temporary);
   return {
     extension_dir: toForwardSlashes(path.join(app, 'php', 'ext')),
@@ -135,7 +135,7 @@ export class Php {
   #run(file, input, { onLine } = {}) {
     return new Promise((resolve, reject) => {
       const child = spawn(path.join(this.#app, 'php', 'php.exe'), ['-c', this.iniFile, file], {
-        cwd: path.join(this.#app, 'nextcloud'),
+        cwd: path.join(this.#app, 'site'),
         env: this.env,
         windowsHide: true,
       });
@@ -177,14 +177,14 @@ export class Php {
     const { code, output, errors } = await this.#run(path.join(this.#app, 'runtime', 'php', 'occ.php'), JSON.stringify([...args, '--no-warnings', '--no-interaction']), { onLine });
     if (code !== 0) {
       const reason = `${output}\n${errors}`.trim().split(/\r?\n/).slice(0, 8).join('\n');
-      throw Object.assign(new Error(reason || `Nextcloud ended with ${code}.`), { output, errors });
+      throw Object.assign(new Error(reason || `Sandook's PHP ended with ${code}.`), { output, errors });
     }
     return output.trim();
   }
 
   /** Nextcloud's background work, which it wants to do every five minutes. */
   async cron() {
-    const { code, output, errors } = await this.#run(path.join(this.#app, 'nextcloud', 'cron.php'), '');
+    const { code, output, errors } = await this.#run(path.join(this.#app, 'site', 'cron.php'), '');
     if (code !== 0) {
       throw new Error(`Background work ended with ${code}: ${`${output}\n${errors}`.trim().slice(0, 2000)}`);
     }
@@ -192,7 +192,7 @@ export class Php {
 
   async makeCertificate(names) {
     const { output, errors } = await this.#run(path.join(this.#app, 'runtime', 'php', 'certificate.php'), JSON.stringify({ names }));
-    const answer = output.match(/^nextcloud-server:(.*)$/m)?.[1];
+    const answer = output.match(/^sandook:(.*)$/m)?.[1];
     if (!answer) {
       throw new Error(`The certificate could not be made. ${`${output}\n${errors}`.trim().slice(0, 300)}`);
     }
@@ -202,9 +202,9 @@ export class Php {
   /** Whether this is the right password of an admin. Nextcloud itself decides. */
   async checkAdmin({ name, password }) {
     const { code, output, errors } = await this.#run(path.join(this.#app, 'runtime', 'php', 'sign-in.php'), JSON.stringify({ name, password }));
-    const answer = output.match(/^nextcloud-server:(.*)$/m)?.[1];
+    const answer = output.match(/^sandook:(.*)$/m)?.[1];
     if (code !== 0 || !answer) {
-      throw new Error(`Nextcloud could not check the sign-in. ${`${output}\n${errors}`.trim().slice(0, 300)}`);
+      throw new Error(`Sandook could not check the sign-in. ${`${output}\n${errors}`.trim().slice(0, 300)}`);
     }
     return JSON.parse(answer);
   }

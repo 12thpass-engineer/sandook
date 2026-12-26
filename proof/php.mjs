@@ -31,7 +31,7 @@ await writeFile(php.iniFile, formatIni(getIni({ app, folders, workerMemoryMb: 51
 /** Each pair shares memory of its own, as the two programs of one Sandook do. */
 const launch = (port, pair, children) => {
   const child = spawn(path.join(app, 'php', 'php-cgi.exe'), ['-b', `127.0.0.1:${port}`, '-c', php.iniFile, '-d', `opcache.cache_id=check${pair}`], {
-    cwd: path.join(app, 'nextcloud'),
+    cwd: path.join(app, 'site'),
     env: { ...php.env, PHP_FCGI_CHILDREN: String(children), PHP_FCGI_MAX_REQUESTS: '1000' },
     stdio: 'ignore',
     windowsHide: true,

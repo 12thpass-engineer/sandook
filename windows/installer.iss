@@ -35,6 +35,7 @@ Name: desktopicon; Description: "Put Sandook on the desktop"; Flags: unchecked
 [InstallDelete]
 ; files an older version had and this one does not
 Type: filesandordirs; Name: "{app}\nextcloud"
+Type: filesandordirs; Name: "{app}\site"
 Type: filesandordirs; Name: "{app}\php"
 Type: filesandordirs; Name: "{app}\server"
 Type: filesandordirs; Name: "{app}\recognition"

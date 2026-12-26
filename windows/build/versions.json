@@ -7,7 +7,7 @@
       "file": "nextcloud-35.0.4.tar.bz2",
       "url": "https://github.com/nextcloud-releases/server/releases/download/v35.0.4/nextcloud-35.0.4.tar.bz2",
       "sha256": "512ba61a58aa033d42c1fe672637c26c3826b78684e18260f1447a55d3d1d5ec",
-      "to": "nextcloud"
+      "to": "site"
     },
     {
       "file": "caddy_2.11.9_windows_amd64.zip",

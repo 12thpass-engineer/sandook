@@ -1,7 +1,7 @@
 # Programs included with Sandook
 
 Sandook is licensed under the GNU Affero General Public License v3 or later. Its source code is at
-https://github.com/12thpassengineer/sandook. It runs the official Nextcloud 35.0.4 release and a changed copy of Immich
+https://github.com/12thpassengineer/sandook. It runs the official Nextcloud 35.0.4 release (source: https://github.com/nextcloud/server), without its sample files, manual, web updater, one picture and source maps, and a changed copy of Immich
 4.0.1. It is not made or supported by Nextcloud GmbH or the Immich project, whose names are their own trademarks.
 
 | Program | Used for | License |

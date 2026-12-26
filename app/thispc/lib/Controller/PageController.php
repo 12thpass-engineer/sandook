@@ -34,7 +34,7 @@ class PageController extends Controller {
 
 	/** The Windows app measures this, and answers on this PC only. */
 	public function usage(): DataResponse {
-		$url = $this->config->getSystemValue('nextcloud_server_for_windows', [])['usageUrl'] ?? '';
+		$url = $this->config->getSystemValue('sandook_for_windows', [])['usageUrl'] ?? '';
 		$context = stream_context_create(['http' => ['timeout' => 5, 'ignore_errors' => false]]);
 		$answer = is_string($url) && str_starts_with($url, 'http://127.0.0.1:') ? @file_get_contents($url, false, $context) : false;
 		$usage = $answer === false ? null : json_decode($answer, true);

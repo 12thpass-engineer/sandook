@@ -43,7 +43,7 @@
           bar('Processor', `${Math.round(cpuPercent)}%`, cpuPercent, cpuLimitPercent),
           bar('Memory', `${Math.round(memoryPercent)}%, ${size(memoryBytes)}`, memoryPercent, memoryLimitPercent),
         ],
-        'What Nextcloud uses of this PC. The line marks the limit set in the Windows app.',
+        'What Sandook uses of this PC. The line marks the limit set in the Windows app.',
       ),
     ];
     if (progress.length > 0) {
