@@ -19,7 +19,25 @@
     let photo = first;
     let turn = 0;
 
+    // Nextcloud's own page takes some keys for itself, so these are read before it does.
+    const onKey = (event) => {
+      if (document.querySelector('.sandook-dialog')) {
+        return;
+      }
+      const isWriting = ['TEXTAREA', 'VIDEO', 'INPUT'].includes(event.target.tagName);
+      const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+      if (event.key === 'Escape' || (step && !isWriting)) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (step) {
+          void go(step);
+        } else {
+          close();
+        }
+      }
+    };
     const close = () => {
+      window.removeEventListener('keydown', onKey, true);
       dialog.querySelector('video')?.pause();
       dialog.close();
       dialog.remove();
@@ -123,13 +141,7 @@
       event.preventDefault();
       close();
     });
-    dialog.addEventListener('keydown', (event) => {
-      const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-      if (step && !['TEXTAREA', 'VIDEO', 'INPUT'].includes(event.target.tagName)) {
-        event.preventDefault();
-        void go(step);
-      }
-    });
+    window.addEventListener('keydown', onKey, true);
     document.body.append(dialog);
     dialog.showModal();
     await show();

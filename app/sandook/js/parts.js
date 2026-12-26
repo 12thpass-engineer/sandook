@@ -121,7 +121,17 @@
   const openDialog = (title, content, buttons) =>
     new Promise((resolve) => {
       const dialog = h('dialog', { class: 'sandook-dialog', 'aria-label': title });
+      // Nextcloud's own page takes some keys for itself, so this is read before it does.
+      const onKey = (event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          close(undefined);
+        }
+      };
+      window.addEventListener('keydown', onKey, true);
       const close = (value) => {
+        window.removeEventListener('keydown', onKey, true);
         dialog.close();
         dialog.remove();
         resolve(value);

@@ -395,6 +395,18 @@ await step('the photo pages work in a browser', async () => {
     await picture('viewer');
     await page.click('text="Next"');
     await page.waitForSelector('.sandook-viewer .about h2');
+    const showsAnother = async (key) => {
+      const before = await page.getAttribute('.sandook-viewer .download', 'href');
+      await page.keyboard.press(key);
+      await page.waitForFunction((old) => document.querySelector('.sandook-viewer .download').getAttribute('href') !== old, before, { timeout: 5000 });
+    };
+    await showsAnother('ArrowRight');
+    await showsAnother('ArrowLeft');
+    await page.click('.sandook-viewer >> text="Delete"');
+    await page.waitForSelector('.sandook-dialog');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.sandook-dialog', { state: 'detached', timeout: 5000 });
+    assert.equal(await page.locator('.sandook-viewer').count(), 1, 'Escape only closes the question');
     await page.keyboard.press('Escape');
     await page.waitForSelector('.sandook-viewer', { state: 'detached', timeout: 5000 });
     await go('map', '.map canvas');
