@@ -234,10 +234,18 @@ const addRoutes = async (app) => {
   }
   const routes = `		handle_path /photos-api/* {
 			route {
-				@closed path /auth/* /oauth/* /admin/* /libraries* /users/me/api-keys* /api-keys* /jobs* /queues* /system-* /sessions*
-				respond @closed 404
-				rewrite * /api{uri}
-				reverse_proxy 127.0.0.1:2283
+				@allowed expression \\\`
+					(method('GET', 'HEAD') && path('/users/me', '/timeline/*', '/assets/*', '/albums', '/albums/*', '/people', '/people/*', '/map/markers', '/memories', '/memories/*', '/search/*', '/folders', '/server/media-types')) ||
+					(method('POST') && path('/albums', '/search/*', '/people/*/merge')) ||
+					(method('PUT') && path('/assets', '/assets/*', '/albums/*/assets', '/people/*', '/memories/*')) ||
+					(method('PATCH') && path_regexp('^/albums/[0-9a-f-]+$')) ||
+					(method('DELETE') && path_regexp('^/albums/[0-9a-f-]+(/assets)?$'))
+				\\\`
+				handle @allowed {
+					rewrite * /api{uri}
+					reverse_proxy 127.0.0.1:2283
+				}
+				respond 404
 			}
 		}
 		@waiting {

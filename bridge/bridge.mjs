@@ -16,6 +16,9 @@ const PERMISSION_READ = 1;
 const SHARE = { user: 0, group: 1, memberOfGroup: 2 };
 const APPLIES_TO = { everyone: 1, group: 2, user: 3 };
 
+/** Marks the hidden albums that carry photos shared without their folder. */
+export const SHARED_ALBUM = 'sandook:shared';
+
 const TABLES = `
   CREATE TABLE IF NOT EXISTS sandook_changes (id bigserial PRIMARY KEY, fileid bigint NOT NULL);
   CREATE TABLE IF NOT EXISTS sandook_files (
@@ -32,6 +35,7 @@ const TABLES = `
   CREATE TABLE IF NOT EXISTS sandook_people (uid text PRIMARY KEY, immich_id uuid NOT NULL, password text NOT NULL);
   CREATE TABLE IF NOT EXISTS sandook_libraries (storage bigint PRIMARY KEY, library_id uuid NOT NULL, root text NOT NULL, inside text NOT NULL, uid text);
   CREATE TABLE IF NOT EXISTS sandook_choices (fileid bigint, uid text, is_shown boolean NOT NULL, PRIMARY KEY (fileid, uid));
+  CREATE TABLE IF NOT EXISTS sandook_albums (owner_id uuid, user_id uuid, album_id uuid NOT NULL, PRIMARY KEY (owner_id, user_id));
 
   CREATE OR REPLACE FUNCTION sandook_file_changed() RETURNS trigger LANGUAGE plpgsql AS $$
   BEGIN
@@ -441,6 +445,11 @@ export class Bridge {
         WHERE asset_face."assetId" = asset.id AND asset.id = ANY($1::uuid[]) AND library.id = ANY($2::uuid[]) AND library."ownerId" <> asset."ownerId"
           AND library.id = (SELECT target.library FROM unnest($1::uuid[], $2::uuid[]) AS target(id, library) WHERE target.id = asset.id)`, [ids, moved.map(({ library }) => library.library_id)]);
       await client.query(
+        `DELETE FROM album_asset USING unnest($1::uuid[], $2::uuid[]) AS target(id, library), library, album_user
+        WHERE album_asset."assetId" = target.id AND library.id = target.library AND album_user."albumId" = album_asset."albumId" AND album_user.role = 'owner' AND album_user."userId" <> library."ownerId"`,
+        [ids, moved.map(({ library }) => library.library_id)],
+      );
+      await client.query(
         `UPDATE asset SET "originalPath" = target.path, "originalFileName" = CASE WHEN target.shown THEN substring(target.path from '[^/]*$') ELSE "originalFileName" END,
           checksum = decode(target.checksum, 'hex'), "checksumAlgorithm" = 'sha1-path', "libraryId" = library.id, "ownerId" = library."ownerId", "isExternal" = true,
           "isOffline" = NOT target.shown, "deletedAt" = CASE WHEN NOT target.shown THEN coalesce(asset."deletedAt", now()) WHEN asset.status = 'trashed' THEN asset."deletedAt" END
@@ -467,21 +476,30 @@ export class Bridge {
       this.#nextcloud.query('SELECT * FROM sandook_libraries'),
       this.#nextcloud.query('SELECT gid, uid FROM oc_group_user'),
       this.#nextcloud.query(`
-        SELECT share.id, share.share_type AS type, share.share_with AS "sharedWith", share.parent, share.permissions, share.accepted, share.file_source AS fileid, cache.storage, cache.path,
-          coalesce(share.attributes::text, '') AS attributes
+        SELECT share.id, share.share_type AS type, share.share_with AS "sharedWith", share.parent, share.permissions, share.accepted, share.item_type = 'folder' AS "isFolder", cache.storage, cache.path,
+          files.asset_id AS "assetId", coalesce(share.attributes::text, '') AS attributes
         FROM oc_share AS share INNER JOIN oc_filecache AS cache ON cache.fileid = share.file_source
-        WHERE share.share_type IN (${Object.values(SHARE).join()}) AND share.item_type = 'folder' AND (share.expiration IS NULL OR share.expiration > now())`),
+        LEFT JOIN sandook_files AS files ON files.fileid = share.file_source AND files.is_shown
+        WHERE share.share_type IN (${Object.values(SHARE).join()}) AND (share.expiration IS NULL OR share.expiration > now())`),
       this.#nextcloud.query(`
         SELECT config.value AS folder, applicable.type, applicable.value FROM oc_external_mounts AS mounts
         INNER JOIN oc_external_config AS config ON config.mount_id = mounts.mount_id AND config.key = 'datadir'
         LEFT JOIN oc_external_applicable AS applicable ON applicable.mount_id = mounts.mount_id
         WHERE mounts.type = 1 AND mounts.storage_backend = 'local'`),
-      this.#nextcloud.query('SELECT * FROM sandook_choices'),
+      this.#nextcloud.query('SELECT choices.uid, choices.is_shown AS "isShown", cache.storage, cache.path FROM sandook_choices AS choices INNER JOIN oc_filecache AS cache ON cache.fileid = choices.fileid'),
     ]);
     const ids = new Map(people.map(({ uid, id }) => [uid, id]));
-    const isInTimeline = new Map(choices.map(({ fileid, uid, is_shown }) => [`${fileid} ${uid}`, is_shown]));
+    const chosen = choices.flatMap(({ uid, isShown, storage, path }) => {
+      const library = libraries.find((other) => other.storage === storage);
+      return library ? [{ uid, isShown, library, path: joinPath(library.root, path) }] : [];
+    });
+    const covers = (folder, path) => path === folder || path.startsWith(`${folder}/`);
+    /** What someone chose for a folder, or for the closest folder around it. */
+    const getChoice = (uid, path) =>
+      chosen.filter((choice) => choice.uid === uid && covers(choice.path, path)).reduce((best, choice) => (best && best.path.length > choice.path.length ? best : choice), undefined);
     const wanted = new Map();
-    const add = ({ libraryId, path, uid, fileid, canDownload = true }) => {
+    const singles = [];
+    const add = ({ libraryId, path, uid, canDownload = true }) => {
       const userId = ids.get(uid);
       if (!userId) {
         return;
@@ -491,7 +509,7 @@ export class Bridge {
       wanted.set(key, {
         ...{ libraryId, path, userId },
         canDownload: canDownload || before?.canDownload === true,
-        inTimeline: isInTimeline.get(`${fileid} ${uid}`) === true || before?.inTimeline === true,
+        inTimeline: getChoice(uid, path)?.isShown === true,
       });
     };
     const getMembers = (gid) => members.filter((member) => member.gid === gid).map(({ uid }) => uid);
@@ -506,24 +524,37 @@ export class Bridge {
       const receivers = share.type === SHARE.user ? [share.sharedWith] : getMembers(share.sharedWith).filter((uid) => !hasLeft(uid));
       const canDownload = !/"key"\s*:\s*"download"[^}]*"(?:value|enabled)"\s*:\s*false|\["permissions","download",false\]/.test(share.attributes);
       for (const uid of receivers.filter((receiver) => receiver !== library.uid)) {
-        add({ libraryId: library.library_id, path: joinPath(library.root, share.path), uid, fileid: share.fileid, canDownload });
+        if (share.isFolder) {
+          add({ libraryId: library.library_id, path: joinPath(library.root, share.path), uid, canDownload });
+        } else if (share.assetId && canDownload && ids.has(uid)) {
+          singles.push({ assetId: share.assetId, userId: ids.get(uid) });
+        }
       }
     }
 
-    const { rows: roots } = await this.#nextcloud.query(`SELECT fileid, storage FROM oc_filecache WHERE path = '' AND storage = ANY($1::bigint[])`, [libraries.map(({ storage }) => storage)]);
+
     for (const { folder, type, value } of mounts) {
       const library = libraries.find(({ uid, root }) => uid === null && root === withoutEndSlash(folder));
-      const fileid = roots.find(({ storage }) => storage === library?.storage)?.fileid;
+
       const receivers = type === null || type === APPLIES_TO.everyone ? people.map(({ uid }) => uid) : type === APPLIES_TO.group ? getMembers(value) : [value];
       for (const uid of library ? receivers : []) {
-        add({ libraryId: library.library_id, path: library.root, uid, fileid });
+        add({ libraryId: library.library_id, path: library.root, uid });
       }
     }
-    return { wanted, libraryIds: libraries.map((library) => library.library_id) };
+
+    // Choices for people's own folders, and for folders inside one that was shared with them.
+    for (const { uid, library, path } of chosen) {
+      const around = [...wanted.values()].filter((access) => access.userId === ids.get(uid) && access.libraryId === library.library_id && covers(access.path, path));
+      if (library.uid === uid || around.length > 0) {
+        add({ libraryId: library.library_id, path, uid, canDownload: library.uid === uid || around.some(({ canDownload }) => canDownload) });
+      }
+    }
+    return { wanted, singles, libraryIds: libraries.map((library) => library.library_id) };
   }
 
   async #syncShares() {
-    const { wanted, libraryIds } = await this.#getWantedShares();
+    const { wanted, singles, libraryIds } = await this.#getWantedShares();
+    await this.#shareSingles(singles);
     const { rows: folders } = await this.#immich.query('SELECT id, "libraryId", path FROM folder WHERE "libraryId" = ANY($1::uuid[]) AND "deletedAt" IS NULL AND path = ANY($2::text[])', [
       libraryIds,
       [...wanted.values()].map(({ path }) => path),
@@ -553,6 +584,37 @@ export class Bridge {
       throw error;
     } finally {
       client.release();
+    }
+  }
+
+  /** Photos shared without their folder reach the other person through one hidden album for each pair of people. */
+  async #shareSingles(singles) {
+    const { rows: albums } = await this.#nextcloud.query('SELECT owner_id AS "ownerId", user_id AS "userId", album_id AS "albumId" FROM sandook_albums');
+    if (singles.length === 0 && albums.length === 0) {
+      return;
+    }
+    const { rows: owners } = await this.#immich.query('SELECT id, "ownerId" FROM asset WHERE id = ANY($1::uuid[])', [singles.map(({ assetId }) => assetId)]);
+    const wanted = singles.flatMap(({ assetId, userId }) => {
+      const ownerId = owners.find(({ id }) => id === assetId)?.ownerId;
+      return ownerId && ownerId !== userId ? [{ assetId, userId, ownerId }] : [];
+    });
+    const isSamePair = (a, b) => a.ownerId === b.ownerId && a.userId === b.userId;
+    for (const pair of wanted.filter((other, index) => wanted.findIndex((first) => isSamePair(first, other)) === index)) {
+      if (albums.some((album) => isSamePair(album, pair))) {
+        continue;
+      }
+      const { rows } = await this.#immich.query(
+        `WITH made AS (INSERT INTO album ("albumName", description, "isActivityEnabled") VALUES ('Shared photos', $1, false) RETURNING id)
+        INSERT INTO album_user ("albumId", "userId", role) SELECT made.id, people.id, people.role::album_user_role_enum FROM made, (VALUES ($2::uuid, 'owner'), ($3::uuid, 'viewer')) AS people(id, role) RETURNING "albumId"`,
+        [SHARED_ALBUM, pair.ownerId, pair.userId],
+      );
+      albums.push({ ...pair, albumId: rows[0].albumId });
+      await this.#nextcloud.query('INSERT INTO sandook_albums VALUES ($1, $2, $3)', [pair.ownerId, pair.userId, rows[0].albumId]);
+    }
+    for (const album of albums) {
+      const assetIds = wanted.filter((other) => isSamePair(other, album)).map(({ assetId }) => assetId);
+      await this.#immich.query('DELETE FROM album_asset WHERE "albumId" = $1 AND "assetId" <> ALL($2::uuid[])', [album.albumId, assetIds]);
+      await this.#immich.query('INSERT INTO album_asset ("albumId", "assetId") SELECT album.id, asset.id FROM album, asset WHERE album.id = $1 AND asset.id = ANY($2::uuid[]) ON CONFLICT DO NOTHING', [album.albumId, assetIds]);
     }
   }
 

@@ -6,11 +6,11 @@ import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { getImportPath } from '../bridge/bridge.mjs';
+import { SHARED_ALBUM, getImportPath } from '../bridge/bridge.mjs';
 import { createBridge, createClient, createReport, forward, loadModules, openPhotos, people, startImmich, startNextcloud, until } from './setup.mjs';
 
 const [nextcloudApp, immichApp, work, samples, tools] = process.argv.slice(2).map((folder) => path.resolve(folder));
-const { step, note, gap, finish } = createReport();
+const { step, note, finish } = createReport();
 const connected = path.join(work, 'Old photos');
 const plain = await readFile(path.join(samples, 'plain.jpg'));
 /** The same picture as a different file each time. */
@@ -51,8 +51,11 @@ await step('signing in to Nextcloud is enough to see your photos', async () => {
   assert.equal((await ashaPhotos.json('GET', '/users/me')).name, 'Asha');
   assert.equal((await benPhotos.json('GET', '/users/me')).name, 'Ben');
   assert.equal((await fetch(`${nextcloud.url}/photos-api/users/me`)).status, 401, 'strangers see nothing');
-  for (const route of ['/auth/login', '/admin/users', '/libraries', '/api-keys', '/queues']) {
-    assert.equal((await ashaPhotos.browser.ask('GET', `/photos-api${route}`)).status, 404, route);
+  for (const [method, route] of [
+    ...['/auth/login', '/admin/users', '/libraries', '/api-keys', '/queues', '/shared-links', '/assets/../admin/users', '/assets/%2e%2e/admin/users'].map((address) => ['GET', address]),
+    ...[['DELETE', '/assets'], ['POST', '/assets'], ['POST', '/shared-links'], ['PUT', '/folders/x/timeline'], ['PUT', '/albums/x/users'], ['DELETE', '/libraries/x']],
+  ]) {
+    assert.equal((await ashaPhotos.browser.ask(method, `/photos-api${route}`)).status, 404, `${method} ${route} must go through Nextcloud`);
   }
 }, { isEssential: true });
 
@@ -220,9 +223,13 @@ await step('others can add photos to a shared folder, and a photo can move to so
   await share(ben, '/Family album', { shareWith: 'asha', permissions: 15 });
   await asha.upload('/Family album/from Asha.jpg', picture('from Asha'));
   await ready(benPhotos, 'from Asha.jpg');
+  const mine = await ashaPhotos.find('later.jpg');
+  const own = await ashaPhotos.json('POST', '/albums', { albumName: 'Only mine', assetIds: [mine.id] });
   await asha.move('/Sorted ünïcode/later.jpg', '/Family album/later.jpg');
   const { result: moved } = await ready(benPhotos, 'later.jpg');
+  assert.equal(moved.id, mine.id);
   await until('Asha to still see it', () => ashaPhotos.canSee(moved.id));
+  assert.equal((await ashaPhotos.json('GET', `/albums/${own.id}`)).assetCount, 0, 'an album can\'t keep access to a photo that now belongs to someone else');
   assert.equal((await asha.list('/Sorted ünïcode')).includes('later.jpg'), false);
 });
 
@@ -275,33 +282,59 @@ await step('300 photos can be added and their folder renamed', async () => {
   assert.deepEqual((await list()).map(({ id }) => id).toSorted(), ids);
 });
 
-await step('what a shared photo is still missing in Immich', async () => {
+const getPlaces = async (photos) => (await photos.json('GET', '/map/markers?withPartners=true')).map(({ id }) => id);
+
+await step('photos from a shared folder are also on the map and in search, for people who chose them', async () => {
   await share(asha, '/Goa 2026', { shareWith: 'ben' });
   await until('access', () => benPhotos.canSee(shared.id));
-  assert.equal((await benPhotos.getTimeline()).length, 5, 'his earlier choice is remembered');
-  if (!(await benPhotos.find('iphone.heic'))) {
-    gap('Search doesn\'t find photos in folders others shared with you, even when they are in your timeline.');
-  }
-  const places = async (photos) => (await photos.json('GET', '/map/markers?withPartners=true')).map(({ id }) => id);
-  note(`photos on the map: ${(await places(ashaPhotos)).length} for Asha, ${(await places(benPhotos)).length} for Ben`);
-  if ((await places(ashaPhotos)).includes(shared.id) && !(await places(benPhotos)).includes(shared.id)) {
-    gap('The map doesn\'t show photos in folders others shared with you.');
-  }
-  const { id } = await ashaPhotos.find('new while off.jpg');
-  await share(asha, '/new while off.jpg', { shareWith: 'ben' });
-  await sleep(2000);
-  if (!(await benPhotos.canSee(id))) {
-    gap('A single photo shared without its folder is only visible under Files, not on the photo pages.');
-  }
-  await asha.upload('/Goa 2026/hide me.jpg', picture('hide me'));
-  await ready(ashaPhotos, 'hide me.jpg');
-  await ashaPhotos.setTimeline(await asha.getId('/Goa 2026'), false);
-  await sleep(1000);
-  if ((await ashaPhotos.getTimeline()).includes((await ashaPhotos.find('hide me.jpg')).id)) {
-    gap('You can\'t hide your own folders from your own timeline yet.');
-  }
+  assert.ok((await benPhotos.getTimeline()).includes(shared.id), 'his earlier choice is remembered');
+  assert.equal((await benPhotos.find('iphone.heic'))?.id, shared.id);
+  assert.ok((await getPlaces(ashaPhotos)).includes(shared.id), 'the photo has a place');
+  assert.ok((await getPlaces(benPhotos)).includes(shared.id));
+  await benPhotos.setTimeline(folderId, false);
+  assert.equal(await benPhotos.find('iphone.heic'), undefined);
+  assert.ok(!(await getPlaces(benPhotos)).includes(shared.id));
+  assert.equal(await benPhotos.canSee(shared.id), true, 'he can still open the folder');
+  await benPhotos.setTimeline(folderId, true);
+  await asha.dav('DELETE', '/Goa 2026/iphone.heic');
+  await until('it to disappear for Ben', async () => !(await benPhotos.canSee(shared.id)));
+  const { assets } = await benPhotos.json('POST', '/search/metadata', { size: 1000, withDeleted: true });
+  assert.ok(!assets.items.some(({ id }) => id === shared.id), 'deleted photos of others stay private');
+  await asha.restore('iphone.heic');
+  await until('it to come back', () => benPhotos.canSee(shared.id));
 });
 
+await step('a choice for a folder inside a shared folder counts for that folder', async () => {
+  await asha.makeFolder('/Goa 2026/Hotel');
+  await asha.upload('/Goa 2026/Hotel/room.jpg', picture('room'));
+  const { result: room } = await ready(ashaPhotos, 'room.jpg');
+  await until('Ben to see it', async () => (await benPhotos.getTimeline()).includes(room.id));
+  await benPhotos.setTimeline(await asha.getId('/Goa 2026/Hotel'), false);
+  const timeline = await benPhotos.getTimeline();
+  assert.deepEqual([timeline.includes(room.id), timeline.includes(shared.id)], [false, true]);
+});
+
+await step('people can hide their own folders from their own timeline', async () => {
+  const id = await asha.getId('/Goa 2026');
+  await ashaPhotos.setTimeline(id, false);
+  assert.ok(!(await ashaPhotos.getTimeline()).includes(shared.id));
+  assert.ok(!(await getPlaces(ashaPhotos)).includes(shared.id));
+  assert.equal((await ashaPhotos.find('iphone.heic'))?.id, shared.id, 'she can still search for it');
+  assert.ok((await benPhotos.getTimeline()).includes(shared.id), 'Ben decides for himself');
+  await ashaPhotos.setTimeline(id, true);
+  assert.ok((await ashaPhotos.getTimeline()).includes(shared.id));
+});
+
+await step('a single photo can be shared without its folder', async () => {
+  const { id } = await ashaPhotos.find('new while off.jpg');
+  assert.equal(await benPhotos.canSee(id), false);
+  const single = await share(asha, '/new while off.jpg', { shareWith: 'ben' });
+  await until('Ben to see it', () => benPhotos.canSee(id));
+  const albums = await benPhotos.json('GET', '/albums');
+  assert.ok(albums.some(({ description, assetCount }) => description === SHARED_ALBUM && assetCount === 1), JSON.stringify(albums));
+  await asha.ocs('DELETE', `/apps/files_sharing/api/v1/shares/${single.id}`);
+  await until('Ben to lose it', async () => !(await benPhotos.canSee(id)));
+});
 await step('the timeline page works in a browser', async () => {
   const { chromium } = createRequire(path.join(tools, 'package.json'))('playwright-core');
   const browser = await chromium.launch({ channel: 'msedge' });

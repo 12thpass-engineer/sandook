@@ -1,0 +1,355 @@
+diff --git a/server/src/repositories/asset.repository.ts b/server/src/repositories/asset.repository.ts
+index 56b83bf..8649b84 100644
+--- a/server/src/repositories/asset.repository.ts
++++ b/server/src/repositories/asset.repository.ts
+@@ -89,6 +89,7 @@ interface AssetBuilderOptions {
+   userIds?: string[];
+   folderIds?: string[];
+   sharedFolderIds?: string[];
++  hiddenFolderIds?: string[];
+   withStacked?: boolean;
+   exifInfo?: boolean;
+   status?: AssetStatus;
+@@ -490,7 +491,7 @@ export class AssetRepository {
+   }
+ 
+   @GenerateSql({ params: [DummyValue.UUID, { year: 2000, day: 1, month: 1 }] })
+-  getByDayOfYear(ownerIds: string[], { year, day, month }: YearMonthDay) {
++  getByDayOfYear(ownerIds: string[], { year, day, month }: YearMonthDay, hiddenFolderIds: string[] = []) {
+     return this.db
+       .with('res', (qb) =>
+         qb
+@@ -515,6 +516,7 @@ export class AssetRepository {
+                 .innerJoin('asset_job_status', 'asset.id', 'asset_job_status.assetId')
+                 .where(sql`(asset."localDateTime" at time zone 'UTC')::date`, '=', sql`today.date`)
+                 .where('asset.ownerId', '=', anyUuid(ownerIds))
++                .$if(hiddenFolderIds.length > 0, (qb) => qb.where((eb) => eb.not(inFolders(hiddenFolderIds))))
+                 .where('asset.visibility', '=', AssetVisibility.Timeline)
+                 .where((eb) =>
+                   eb.exists((qb) =>
+@@ -848,6 +850,9 @@ export class AssetRepository {
+             }),
+           )
+           .$if(!!options.folderIds, (qb) => qb.where(inFolders(options.folderIds!)))
++          .$if(!!options.hiddenFolderIds?.length, (qb) =>
++            qb.where((eb) => eb.not(inFolders(options.hiddenFolderIds!))),
++          )
+           .$if(options.isFavorite !== undefined, (qb) => qb.where('asset.isFavorite', '=', options.isFavorite!))
+           .$if(!!options.assetType, (qb) => qb.where('asset.type', '=', options.assetType!))
+           .$if(options.isDuplicate !== undefined, (qb) =>
+@@ -951,6 +956,9 @@ export class AssetRepository {
+             }),
+           )
+           .$if(!!options.folderIds, (qb) => qb.where(inFolders(options.folderIds!)))
++          .$if(!!options.hiddenFolderIds?.length, (qb) =>
++            qb.where((eb) => eb.not(inFolders(options.hiddenFolderIds!))),
++          )
+           .$if(options.isFavorite !== undefined, (qb) => qb.where('asset.isFavorite', '=', options.isFavorite!))
+           .$if(options.hasCoordinates !== undefined, (qb) => withCoordinatesFilter(qb, options.hasCoordinates!))
+           .$if(!!options.withStacked, (qb) =>
+diff --git a/server/src/repositories/folder.repository.ts b/server/src/repositories/folder.repository.ts
+index ff00169..9fc6fac 100644
+--- a/server/src/repositories/folder.repository.ts
++++ b/server/src/repositories/folder.repository.ts
+@@ -125,16 +125,28 @@ export class FolderRepository {
+   }
+ 
+   @GenerateSql({ params: [DummyValue.UUID] })
+-  async getTimelineFolderIds(userId: string) {
++  async getTimelineFolders(userId: string) {
+     const folders = await this.db
+-      .selectFrom('folder_user')
+-      .innerJoin('folder', (join) => join.on('folder_user.folderId', '=', sql<string>`any(folder.ancestors)`))
+-      .select('folder.id')
+-      .distinct()
+-      .where('folder_user.userId', '=', asUuid(userId))
+-      .where('folder_user.inTimeline', '=', true)
++      .selectFrom('folder')
++      .innerJoinLateral(
++        (eb) =>
++          eb
++            .selectFrom('folder_user')
++            .select('folder_user.inTimeline')
++            .where('folder_user.userId', '=', asUuid(userId))
++            .where('folder_user.folderId', '=', sql<string>`any(folder.ancestors)`)
++            .orderBy(sql`array_position(folder.ancestors, folder_user."folderId")`, 'desc')
++            .limit(1)
++            .as('choice'),
++        (join) => join.onTrue(),
++      )
++      .select(['folder.id', 'folder.ownerId', 'choice.inTimeline'])
+       .execute();
+-    return folders.map(({ id }) => id);
++    const isOwn = ({ ownerId }: { ownerId: string }) => ownerId === userId;
++    return {
++      sharedFolderIds: folders.filter((folder) => !isOwn(folder) && folder.inTimeline).map(({ id }) => id),
++      hiddenFolderIds: folders.filter((folder) => isOwn(folder) && !folder.inTimeline).map(({ id }) => id),
++    };
+   }
+ 
+   @GenerateSql({ params: [DummyValue.UUID] })
+diff --git a/server/src/repositories/map.repository.ts b/server/src/repositories/map.repository.ts
+index d797c8c..cc4380a 100644
+--- a/server/src/repositories/map.repository.ts
++++ b/server/src/repositories/map.repository.ts
+@@ -11,6 +11,7 @@ import { ConfigRepository } from 'src/repositories/config.repository.js';
+ import { LoggingRepository } from 'src/repositories/logging.repository.js';
+ import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
+ import { DB } from 'src/schema/index.js';
++import { inFolders } from 'src/utils/database.js';
+ import { GeodataPlacesTable } from 'src/schema/tables/geodata-places.table.js';
+ import { NaturalEarthCountriesTable } from 'src/schema/tables/natural-earth-countries.table.js';
+ 
+@@ -89,7 +90,14 @@ export class MapRepository {
+     authUserId: string,
+     ownerIds: string[],
+     albumIds: string[],
+-    { isArchived, isFavorite, fileCreatedAfter, fileCreatedBefore }: MapMarkerSearchOptions = {},
++    {
++      isArchived,
++      isFavorite,
++      fileCreatedAfter,
++      fileCreatedBefore,
++      sharedFolderIds = [],
++      hiddenFolderIds = [],
++    }: MapMarkerSearchOptions & { sharedFolderIds?: string[]; hiddenFolderIds?: string[] } = {},
+   ) {
+     return this.mapMarkersQuery()
+       .$if(isArchived === true, (qb) =>
+@@ -113,6 +121,10 @@ export class MapRepository {
+           expression.push(eb('ownerId', 'in', ownerIds));
+         }
+ 
++        if (sharedFolderIds.length > 0) {
++          expression.push(inFolders(sharedFolderIds));
++        }
++
+         if (albumIds.length > 0) {
+           expression.push(
+             eb.exists((eb) =>
+@@ -126,6 +138,7 @@ export class MapRepository {
+ 
+         return eb.or(expression);
+       })
++      .$if(hiddenFolderIds.length > 0, (qb) => qb.where((eb) => eb.not(inFolders(hiddenFolderIds))))
+       .execute();
+   }
+ 
+diff --git a/server/src/repositories/search.repository.ts b/server/src/repositories/search.repository.ts
+index 2c70ab7..6bb0836 100644
+--- a/server/src/repositories/search.repository.ts
++++ b/server/src/repositories/search.repository.ts
+@@ -38,6 +38,7 @@ export interface SearchAssetIdOptions {
+ export interface SearchUserIdOptions {
+   libraryId?: string | null;
+   userIds?: string[];
++  sharedFolderIds?: string[];
+ }
+ 
+ export type SearchIdOptions = SearchAssetIdOptions & SearchUserIdOptions;
+@@ -146,6 +147,7 @@ export type AssetSearchBuilderOptions = Omit<AssetSearchOptions, 'orderDirection
+ 
+ export interface AssetSearchScope {
+   userIds: string[];
++  sharedFolderIds?: string[];
+   lockedOwnerId: string;
+   /** whose version of the people to select, required when selecting faces or people */
+   viewingUserId?: string;
+diff --git a/server/src/services/map.service.ts b/server/src/services/map.service.ts
+index 7ecb0e0..439c7a6 100644
+--- a/server/src/services/map.service.ts
++++ b/server/src/services/map.service.ts
+@@ -8,14 +8,16 @@ import { getMyPartnerIds } from 'src/utils/asset.util.js';
+ export class MapService extends BaseService {
+   async getMapMarkers(auth: AuthDto, options: MapMarkerDto): Promise<MapMarkerResponseDto[]> {
+     const userIds = [auth.user.id];
++    let folders: { sharedFolderIds?: string[]; hiddenFolderIds?: string[] } = {};
+     if (options.withPartners) {
++      folders = await this.folderRepository.getTimelineFolders(auth.user.id);
+       const partnerIds = await getMyPartnerIds({ userId: auth.user.id, repository: this.partnerRepository });
+       userIds.push(...partnerIds);
+     }
+ 
+     const albumIds = options.withSharedAlbums ? await this.albumRepository.getAllIds(auth.user.id) : [];
+ 
+-    return this.mapRepository.getMapMarkers(auth.user.id, userIds, albumIds, options);
++    return this.mapRepository.getMapMarkers(auth.user.id, userIds, albumIds, { ...options, ...folders });
+   }
+ 
+   async reverseGeocode(dto: MapReverseGeocodeDto) {
+diff --git a/server/src/services/memory.service.ts b/server/src/services/memory.service.ts
+index c591cc7..0b77a27 100644
+--- a/server/src/services/memory.service.ts
++++ b/server/src/services/memory.service.ts
+@@ -67,7 +67,8 @@ export class MemoryService extends BaseService {
+   private async createOnThisDayMemories(ownerId: string, target: DateTime) {
+     const showAt = target.startOf('day').toISO();
+     const hideAt = target.endOf('day').toISO();
+-    const memories = await this.assetRepository.getByDayOfYear([ownerId], target);
++    const { hiddenFolderIds } = await this.folderRepository.getTimelineFolders(ownerId);
++    const memories = await this.assetRepository.getByDayOfYear([ownerId], target, hiddenFolderIds);
+     await Promise.all(
+       memories.map(({ year, assets }) =>
+         this.memoryRepository.create(
+diff --git a/server/src/services/search.service.ts b/server/src/services/search.service.ts
+index 36d9483..6be0c4f 100644
+--- a/server/src/services/search.service.ts
++++ b/server/src/services/search.service.ts
+@@ -93,6 +93,7 @@ export class SearchService extends BaseService {
+     }
+ 
+     let userIds: string[] | undefined;
++    let sharedFolderIds: string[] | undefined;
+ 
+     if (dto.albumIds && dto.albumIds.length > 0) {
+       await this.requireAccess({ auth, ids: dto.albumIds, permission: Permission.AlbumRead });
+@@ -100,6 +101,7 @@ export class SearchService extends BaseService {
+       throw new BadRequestException('Shared link access is only allowed in combination with an albumIds filter');
+     } else {
+       userIds = await this.getUserIdsToSearch(auth, dto.visibility);
++      sharedFolderIds = await this.getSharedFolderIds(auth, dto);
+     }
+ 
+     const page = dto.page ?? 1;
+@@ -111,6 +113,7 @@ export class SearchService extends BaseService {
+         checksum,
+         visibility: dto.visibility ?? (auth.session?.hasElevatedPermission ? undefined : 'not-locked'),
+         userIds,
++        sharedFolderIds,
+         viewingUserId: auth.user.id,
+         orderDirection: dto.order ?? AssetOrder.Desc,
+       },
+@@ -133,6 +136,7 @@ export class SearchService extends BaseService {
+       ...dto,
+       visibility: dto.visibility ?? (auth.session?.hasElevatedPermission ? undefined : 'not-locked'),
+       userIds,
++      sharedFolderIds: await this.getSharedFolderIds(auth, dto),
+       viewingUserId: auth.user.id,
+     });
+   }
+@@ -151,6 +155,7 @@ export class SearchService extends BaseService {
+       ...dto,
+       visibility: dto.visibility ?? (auth.session?.hasElevatedPermission ? undefined : 'not-locked'),
+       userIds,
++      sharedFolderIds: await this.getSharedFolderIds(auth, dto),
+       viewingUserId: auth.user.id,
+     });
+     return items.map((item) => mapAsset(item, { auth }));
+@@ -166,6 +171,7 @@ export class SearchService extends BaseService {
+       ...dto,
+       visibility: dto.visibility ?? (auth.session?.hasElevatedPermission ? undefined : 'not-locked'),
+       userIds,
++      sharedFolderIds: await this.getSharedFolderIds(auth, dto),
+       viewingUserId: auth.user.id,
+     });
+     return items.map((item) => mapAsset(item, { auth }));
+@@ -194,6 +200,7 @@ export class SearchService extends BaseService {
+       {
+         ...dto,
+         userIds: await userIds,
++        sharedFolderIds: await this.getSharedFolderIds(auth, dto),
+         viewingUserId: auth.user.id,
+         embedding,
+         visibility: dto.visibility ?? (auth.session?.hasElevatedPermission ? undefined : 'not-locked'),
+@@ -327,7 +334,11 @@ export class SearchService extends BaseService {
+       albumIds.length > 0 ? this.requireAccess({ auth, ids: albumIds, permission: Permission.AlbumRead }) : undefined,
+     ]);
+ 
+-    return { filter: effectiveFilter, scope: { userIds, lockedOwnerId: auth.user.id, viewingUserId: auth.user.id } };
++    const sharedFolderIds = fullyConfined ? undefined : await this.getSharedFolderIds(auth, {});
++    return {
++      filter: effectiveFilter,
++      scope: { userIds, sharedFolderIds, lockedOwnerId: auth.user.id, viewingUserId: auth.user.id },
++    };
+   }
+ 
+   private async resolveEmbedding(
+@@ -361,6 +372,18 @@ export class SearchService extends BaseService {
+     throw new BadRequestException('Either `query` or `queryAssetId` must be set');
+   }
+ 
++  private async getSharedFolderIds(
++    auth: AuthDto,
++    { visibility, isFavorite, withDeleted }: { visibility?: AssetVisibility; isFavorite?: boolean; withDeleted?: boolean },
++  ) {
++    const isPersonal = visibility !== undefined && visibility !== AssetVisibility.Timeline;
++    if (isPersonal || isFavorite !== undefined || withDeleted) {
++      return;
++    }
++    const { sharedFolderIds } = await this.folderRepository.getTimelineFolders(auth.user.id);
++    return sharedFolderIds;
++  }
++
+   private async getUserIdsToSearch(auth: AuthDto, visibility?: AssetVisibility): Promise<string[]> {
+     // Locked assets are personal. Never include partner IDs, regardless of A's elevated session.
+     if (visibility === AssetVisibility.Locked) {
+diff --git a/server/src/services/timeline.service.ts b/server/src/services/timeline.service.ts
+index 32e8e9c..dea505e 100644
+--- a/server/src/services/timeline.service.ts
++++ b/server/src/services/timeline.service.ts
+@@ -28,7 +28,7 @@ export class TimelineService extends BaseService {
+   private async buildTimeBucketOptions(auth: AuthDto, dto: TimeBucketDto): Promise<TimeBucketOptions> {
+     const { userId, folderId, ...options } = dto;
+     let userIds: string[] | undefined;
+-    let sharedFolderIds: string[] | undefined;
++    let folders: { sharedFolderIds?: string[]; hiddenFolderIds?: string[] } = {};
+     const folderIds = folderId ? await this.folderRepository.getDescendantIds(folderId) : undefined;
+ 
+     if (userId) {
+@@ -40,11 +40,11 @@ export class TimelineService extends BaseService {
+           timelineEnabled: !options.personId || undefined,
+         });
+         userIds.push(...partnerIds);
+-        sharedFolderIds = await this.folderRepository.getTimelineFolderIds(auth.user.id);
++        folders = await this.folderRepository.getTimelineFolders(auth.user.id);
+       }
+     }
+ 
+-    return { ...options, userIds, folderIds, sharedFolderIds };
++    return { ...options, ...folders, userIds, folderIds };
+   }
+ 
+   private async timeBucketChecks(auth: AuthDto, dto: TimeBucketDto) {
+diff --git a/server/src/utils/database.ts b/server/src/utils/database.ts
+index 9c8cede..82bb2e2 100644
+--- a/server/src/utils/database.ts
++++ b/server/src/utils/database.ts
+@@ -310,6 +310,20 @@ export function inFolders(folderIds: string[]) {
+   );
+ }
+ 
++function isOwnedOrShared(userIds: string[], sharedFolderIds: string[] = []) {
++  const eb = expressionBuilder<DB, 'asset'>();
++  const isOwned = eb('asset.ownerId', '=', anyUuid(userIds));
++  if (sharedFolderIds.length === 0) {
++    return isOwned;
++  }
++  const isShared = eb.and([
++    inFolders(sharedFolderIds),
++    eb('asset.visibility', '=', AssetVisibility.Timeline),
++    eb('asset.deletedAt', 'is', null),
++  ]);
++  return eb.or([isOwned, isShared]);
++}
++
+ export function inSharedAlbum(userId: string, assetId: 'asset.id' | 'asset_face.assetId') {
+   const eb = expressionBuilder<DB, 'asset' | 'asset_face'>();
+   return eb.exists(
+@@ -531,7 +545,7 @@ export function searchAssetBuilderLegacy(kysely: Kysely<DB>, options: AssetSearc
+     .$if(!!options.checksum, (qb) => qb.where('asset.checksum', '=', options.checksum!))
+     .$if(!!options.id, (qb) => qb.where('asset.id', '=', asUuid(options.id!)))
+     .$if(!!options.libraryId, (qb) => qb.where('asset.libraryId', '=', asUuid(options.libraryId!)))
+-    .$if(!!options.userIds, (qb) => qb.where('asset.ownerId', '=', anyUuid(options.userIds!)))
++    .$if(!!options.userIds, (qb) => qb.where(isOwnedOrShared(options.userIds!, options.sharedFolderIds)))
+     .$if(!!options.encodedVideoPath, (qb) =>
+       qb
+         .innerJoin('asset_file', (join) =>
+@@ -850,7 +864,7 @@ export function searchAssetBuilder(kysely: Kysely<DB>, options: AssetSearchBuild
+   const filter = options.filter ?? {};
+   const branches = filter.or ?? [];
+   const eb = expressionBuilder<DB, 'asset' | 'asset_exif'>();
+-  const ownership = eb('asset.ownerId', '=', anyUuid(scope.userIds));
++  const ownership = isOwnedOrShared(scope.userIds, scope.sharedFolderIds);
+   // search universe: own+partner assets unless album-confined, which searches the albums instead;
+   // ownership lands nowhere (top level confined), per unconfined branch, or hoisted globally
+   const topConfined = isAlbumConfined(filter);
