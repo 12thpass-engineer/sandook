@@ -2,27 +2,31 @@
 
 :root {
   color-scheme: light dark;
-  --page: light-dark(#ffffff, #0a0a0a);
-  --rail: light-dark(#e8f0ee, #141c1a);
-  --rail-current: light-dark(#cbe0db, #213a35);
-  --ink: light-dark(#14161d, #e5e7eb);
-  --soft: light-dark(#555a6d, #a6abba);
-  --line: light-dark(#d8dbe8, #33353f);
-  --field: light-dark(#f4f5fb, #1b1d23);
-  --primary: light-dark(#12473f, #7fc9ba);
-  --primary-hover: light-dark(#0c342e, #a3dacf);
-  --on-primary: light-dark(#ffffff, #0a0a0a);
+  --canvas: light-dark(#f4f8f6, #131314);
+  --page: light-dark(#ffffff, #1e1f20);
+  --raised: light-dark(#ffffff, #282a2c);
+  --rail-current: light-dark(#cfe5dc, #1f4d43);
+  --rail-current-ink: light-dark(#12473f, #bfe8da);
+  --hover: light-dark(#e9f0ed, #333537);
+  --ink: light-dark(#1f1f1f, #e3e3e3);
+  --soft: light-dark(#444746, #c4c7c5);
+  --line: light-dark(#dfe5e2, #444746);
+  --field: light-dark(#f4f8f6, #282a2c);
+  --primary: light-dark(#12473f, #8fd3bf);
+  --primary-hover: light-dark(#0c342e, #a9decd);
+  --on-primary: light-dark(#ffffff, #06211b);
+  --accent: light-dark(#f5b02e, #ffc857);
   --good: light-dark(#0b7a30, #5fd68c);
   --warn: light-dark(#8a5700, #ffc53d);
   --bad: light-dark(#c2150b, #ff8f86);
   --connected: #f0a30a;
   --own: #1d7a6b;
   --other: light-dark(#b4b9ca, #5a5e6d);
-  --track: light-dark(#d8dbe8, #3a3d48);
+  --track: light-dark(#d3ddd8, #444746);
 
   font: 400 15px/1.5 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
   color: var(--ink);
-  background: var(--page);
+  background: var(--canvas);
 }
 
 * {
@@ -43,6 +47,10 @@ body {
 :focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--primary) 30%, transparent);
 }
 
 h1,
@@ -80,15 +88,14 @@ h2 {
 
 .rail {
   grid-row: 1 / -1;
-  padding: 24px 12px;
-  background: var(--rail);
+  padding: 24px 8px;
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 12px 24px;
+  gap: 12px;
+  padding: 0 16px 24px;
   font-size: 19px;
   font-weight: 600;
 }
@@ -122,22 +129,23 @@ h2 {
   gap: 12px;
   width: 100%;
   height: 40px;
-  padding: 0 12px;
+  padding: 0 16px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 999px;
   font: inherit;
   text-align: start;
   color: inherit;
   background: none;
 }
 
-.pages button:hover,
-.pages button[aria-current] {
-  background: var(--rail-current);
+.pages button:hover {
+  background: var(--hover);
 }
 
 .pages button[aria-current] {
   font-weight: 600;
+  color: var(--rail-current-ink);
+  background: var(--rail-current);
 }
 
 .steps {
@@ -149,7 +157,7 @@ h2 {
   align-items: center;
   gap: 12px;
   height: 40px;
-  padding: 0 12px;
+  padding: 0 16px;
   color: var(--soft);
   counter-increment: step;
 }
@@ -188,6 +196,20 @@ h2 {
 
 main {
   overflow: hidden auto;
+  margin: 8px 8px 0 0;
+  border-radius: 16px 16px 0 0;
+  background: var(--page);
+}
+
+main:last-child {
+  margin-bottom: 8px;
+  border-radius: 16px;
+}
+
+main.alone {
+  margin: 0;
+  border-radius: 0;
+  background: none;
 }
 
 .page {
@@ -195,7 +217,7 @@ main {
   align-content: start;
   gap: 20px;
   /* measured from the window, so a scrollbar appearing never moves anything */
-  width: min(824px, 100vw - 216px);
+  width: min(824px, 100vw - 224px);
   padding: 40px 48px 48px;
 }
 
@@ -215,7 +237,10 @@ footer {
   gap: 24px;
   /* ends where the page above it ends, however wide the window is */
   padding: 16px max(48px, 100% - 776px) 16px 48px;
+  margin: 0 8px 8px 0;
   border-top: 1px solid var(--line);
+  border-radius: 0 0 16px 16px;
+  background: var(--page);
 }
 
 footer .report {
@@ -323,10 +348,10 @@ footer .report {
 }
 
 .button {
-  height: 38px;
-  padding: 0 18px;
+  height: 40px;
+  padding: 0 20px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 999px;
   font: inherit;
   font-weight: 500;
   color: inherit;
@@ -334,7 +359,7 @@ footer .report {
 }
 
 .button:hover:enabled {
-  background: var(--field);
+  background: var(--hover);
 }
 
 .button:disabled {
@@ -361,7 +386,7 @@ footer .report {
 }
 
 .button.quiet:hover {
-  background: var(--field);
+  background: var(--hover);
 }
 
 .choice {
@@ -665,9 +690,9 @@ dialog {
   width: min(460px, calc(100vw - 48px));
   padding: 24px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 16px;
   color: inherit;
-  background: var(--page);
+  background: var(--raised);
 }
 
 dialog::backdrop {

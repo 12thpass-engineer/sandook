@@ -33,7 +33,7 @@ internal sealed class MainWindow : Form
         ClientSize = new Size(1040, 760);
         MinimumSize = new Size(820, 620);
         StartPosition = FormStartPosition.CenterScreen;
-        BackColor = IsDark() ? Color.FromArgb(10, 10, 10) : Color.White;
+        BackColor = IsDark() ? Color.FromArgb(19, 19, 20) : Color.FromArgb(244, 248, 246);
         _view.DefaultBackgroundColor = BackColor;
         Controls.Add(_view);
     }
@@ -99,6 +99,10 @@ internal sealed class MainWindow : Form
         const int useDarkTitleBar = 20;
         var isDark = IsDark() ? 1 : 0;
         DwmSetWindowAttribute(Handle, useDarkTitleBar, ref isDark, sizeof(int));
+        // Windows 11 can colour the title bar like the canvas; older Windows ignores this.
+        const int captionColor = 35;
+        var canvas = ColorTranslator.ToWin32(BackColor);
+        DwmSetWindowAttribute(Handle, captionColor, ref canvas, sizeof(int));
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
