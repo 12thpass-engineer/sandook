@@ -684,10 +684,10 @@ export class Bridge {
         [libraryIds, JSON.stringify(target)],
       );
       await client.query(
-        `INSERT INTO folder_user ("folderId", "userId", "canDownload", "inTimeline")
-        SELECT "folderId", "userId", "canDownload", "inTimeline" FROM json_to_recordset($1::json) AS wanted("folderId" uuid, "userId" uuid, "canDownload" boolean, "inTimeline" boolean)
-        ON CONFLICT ("folderId", "userId") DO UPDATE SET "canDownload" = excluded."canDownload", "inTimeline" = excluded."inTimeline"
-        WHERE (folder_user."canDownload", folder_user."inTimeline") IS DISTINCT FROM (excluded."canDownload", excluded."inTimeline")`,
+        `INSERT INTO folder_user ("folderId", "userId", "canDownload", "canShare", "inTimeline")
+        SELECT "folderId", "userId", "canDownload", "canDownload", "inTimeline" FROM json_to_recordset($1::json) AS wanted("folderId" uuid, "userId" uuid, "canDownload" boolean, "inTimeline" boolean)
+        ON CONFLICT ("folderId", "userId") DO UPDATE SET "canDownload" = excluded."canDownload", "canShare" = excluded."canShare", "inTimeline" = excluded."inTimeline"
+        WHERE (folder_user."canDownload", folder_user."canShare", folder_user."inTimeline") IS DISTINCT FROM (excluded."canDownload", excluded."canShare", excluded."inTimeline")`,
         [JSON.stringify(target)],
       );
       await client.query('COMMIT');
@@ -697,6 +697,32 @@ export class Bridge {
     } finally {
       client.release();
     }
+    if (target.length === wanted.size) {
+      await this.#tidyAlbums();
+    }
+  }
+
+  /**
+   * People can put photos from shared and connected folders in their own albums. "canShare" allows that, and nothing
+   * more, as sharing goes through Nextcloud only. Being in an album also lets someone see a photo, so it has to leave
+   * the album when their access ends. A photo that is just moving is left alone until its new folder is known.
+   */
+  async #tidyAlbums() {
+    await this.#immich.query(
+      `DELETE FROM album_asset USING album, album_user AS owner, asset
+      WHERE album.id = album_asset."albumId" AND album.description IS DISTINCT FROM $1
+        AND owner."albumId" = album.id AND owner.role = 'owner'
+        AND asset.id = album_asset."assetId" AND asset."ownerId" <> owner."userId"
+        AND EXISTS (SELECT 1 FROM folder_asset INNER JOIN folder ON folder.id = folder_asset."folderId"
+          WHERE folder_asset."assetId" = asset.id AND folder.path = regexp_replace(asset."originalPath", '/[^/]*$', ''))
+        AND NOT EXISTS (SELECT 1 FROM folder_asset INNER JOIN folder ON folder.id = folder_asset."folderId"
+          INNER JOIN folder_user ON folder_user."folderId" = ANY(folder.ancestors)
+          WHERE folder_asset."assetId" = asset.id AND folder_user."userId" = owner."userId" AND folder_user."canShare")
+        AND NOT EXISTS (SELECT 1 FROM album_asset AS single INNER JOIN album AS shared ON shared.id = single."albumId" AND shared.description = $1
+          INNER JOIN album_user AS receiver ON receiver."albumId" = shared.id AND receiver."userId" = owner."userId"
+          WHERE single."assetId" = asset.id)`,
+      [SHARED_ALBUM],
+    );
   }
 
   /** Photos shared without their folder reach the other person through one hidden album for each pair of people. */

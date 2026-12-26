@@ -463,14 +463,14 @@ const recognitionPage = ({ signal }) => {
   let shown;
   const filled = h('span', { class: 'usage-filled' });
   const amount = h('p', { class: 'note', role: 'status' });
-  const show = ({ isOn, progress, problem, downloadBytes, neededBytes }) => {
+  const show = ({ isOn, isRestarting, progress, problem, downloadBytes, neededBytes }) => {
     if (progress) {
       const percent = (progress.done / progress.total) * 100;
       filled.style.width = `${percent}%`;
       amount.textContent = `${size(progress.done)} of ${size(progress.total)}, ${Math.floor(percent)}%`;
     }
     report(problem);
-    const next = progress ? 'fetching' : isOn ? 'on' : 'off';
+    const next = progress ? 'fetching' : isRestarting ? 'restarting' : isOn ? 'on' : 'off';
     if (next === shown) {
       return;
     }
@@ -483,6 +483,8 @@ const recognitionPage = ({ signal }) => {
         h('p', {}, 'You can go on using Sandook. When the download is finished, Sandook restarts, which takes about a minute.'),
         h('div', { class: 'actions' }, actionButton({ label: 'Stop the download', report }, () => call('cancelRecognition'))),
       );
+    } else if (next === 'restarting') {
+      content.replaceChildren(h('p', { role: 'status' }, 'Everything is here. Sandook is restarting.'));
     } else if (next === 'on') {
       content.replaceChildren(
         h('p', {}, 'It is on. New photos are added by themselves. Older ones follow in the background, which can take hours for a large library.'),

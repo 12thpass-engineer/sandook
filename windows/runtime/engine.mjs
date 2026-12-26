@@ -85,6 +85,7 @@ const describeState = ({ phase, detail }) => ({ phase, detail: phase === 'failed
 
 const services = new Services({ app, onState: (state) => channel.emit('state', describeState(state)), onRecognition: () => announceRecognition() });
 let recognitionProblem = '';
+let isTurningOnRecognition = false;
 const connected = new ConnectedFolders({ services, settings });
 
 const vault = new Vault({
@@ -472,7 +473,8 @@ const start = async ({ isRepairWanted = false } = {}) => {
 // faces and word search
 
 const describeRecognition = async () => ({
-  isOn: settings.values.isRecognitionOn,
+  isOn: settings.values.isRecognitionOn && !isTurningOnRecognition,
+  isRestarting: isTurningOnRecognition && !services.recognition.progress,
   progress: services.recognition.progress ?? null,
   problem: recognitionProblem,
   downloadBytes: await services.recognition.getDownloadBytes().catch(() => 0),
@@ -486,7 +488,7 @@ const announceRecognition = () => {
 };
 
 const turnOnRecognition = async () => {
-  if (settings.values.isRecognitionOn || services.recognition.progress) {
+  if (settings.values.isRecognitionOn || isTurningOnRecognition) {
     return;
   }
   requireReady();
@@ -498,6 +500,7 @@ const turnOnRecognition = async () => {
     throw new Error('This needs about 3.3 GB, which is more than the storage limit leaves. Raise the limit on the Storage page first.');
   }
   recognitionProblem = '';
+  isTurningOnRecognition = true;
   // Goes on by itself, as it can take long. The window and the checks ask how far it is.
   void (async () => {
     if (await services.recognition.fetch()) {
@@ -514,7 +517,10 @@ const turnOnRecognition = async () => {
       console.error(error);
       recognitionProblem = error.message;
     })
-    .finally(announceRecognition);
+    .finally(() => {
+      isTurningOnRecognition = false;
+      announceRecognition();
+    });
 };
 
 const assessHardware = async ({ hardware }) => {

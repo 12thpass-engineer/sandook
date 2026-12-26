@@ -727,6 +727,30 @@ await step('a connected folder is found again when its drive has another letter'
   assert.equal(hash(Buffer.from(await (await benPhotos.call('GET', `/assets/${photo.id}/original`)).arrayBuffer())), hash(makePicture('mountain')));
 });
 
+await step('photos of others can be in your own album, for as long as you may see them', async () => {
+  await asha.makeFolder('/For Ben');
+  await asha.upload('/For Ben/boat trip.jpg', makePicture('boat trip'));
+  await asha.upload('/one for Ben.jpg', makePicture('one for Ben'));
+  await ready(ashaPhotos, 'one for Ben.jpg');
+  await ready(ashaPhotos, 'boat trip.jpg');
+  const folder = await share(asha, '/For Ben', { shareWith: 'ben' });
+  const single = await share(asha, '/one for Ben.jpg', { shareWith: 'ben' });
+  const idOf = async (name) => (await ashaPhotos.find(name)).id;
+  const [inFolder, alone] = [await idOf('boat trip.jpg'), await idOf('one for Ben.jpg')];
+  await until('Ben to see both', async () => (await benPhotos.canSee(inFolder)) && (await benPhotos.canSee(alone)));
+  const { id } = await benPhotos.json('POST', '/albums', { albumName: 'From Asha', assetIds: [inFolder, alone] });
+  const count = async () => (await benPhotos.json('GET', `/albums/${id}`)).assetCount;
+  assert.equal(await count(), 2);
+  await asha.move('/For Ben', '/For Ben and others');
+  await until('the photo to move', async () => (await ashaPhotos.json('GET', `/assets/${inFolder}`)).originalPath.includes('/For Ben and others/'));
+  await sleep(8000);
+  assert.equal(await count(), 2, 'renaming the folder changes nothing');
+  await asha.ocs('DELETE', `/apps/files_sharing/api/v1/shares/${single.id}`);
+  await until('the single photo to leave', async () => (await count()) === 1 && !(await benPhotos.canSee(alone)));
+  await asha.ocs('DELETE', `/apps/files_sharing/api/v1/shares/${folder.id}`);
+  await until('the other to leave', async () => (await count()) === 0 && !(await benPhotos.canSee(inFolder)));
+});
+
 await step('a whole drive can be connected', async () => {
   const drive = path.join(work, 'Whole drive');
   await mkdir(path.join(drive, 'Summer'), { recursive: true });
@@ -735,7 +759,9 @@ await step('a whole drive can be connected', async () => {
   execFileSync('subst', ['W:', drive]);
   await nextcloud.engine.call('addFolder', { path: 'W:\\', readOnly: true, isForEveryone: true });
   await until('it to appear', async () => (await ben.list('/')).includes('Drive W'));
-  await benPhotos.setTimeline(await ben.getId('/Drive W'), true);
+  const { result: id, ms } = await until('it to open', () => ben.getId('/Drive W'));
+  note(`it could be opened after ${ms} ms`);
+  await benPhotos.setTimeline(id, true);
   await ready(benPhotos, 'lake.jpg');
   const { result: photo } = await ready(benPhotos, 'top.jpg');
   assert.ok((await benPhotos.getTimeline()).includes(photo.id));
