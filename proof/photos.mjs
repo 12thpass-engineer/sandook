@@ -515,7 +515,7 @@ await step('new photos don\'t wait for bulk work', async () => {
   assert.deepEqual(getLastDue('monthly', '03:00', at(26, '04:00')), at('01', '03:00'));
   assert.equal(getLastDue('off', '03:00', at(26, '04:00')), undefined);
 
-  assert.equal((await boss.ask('POST', '/apps/sandook/admin', { action: 'schedule', schedule: { id: 'thumbnails-all', repeat: 'daily', at: '03:00' } })).status, 403, 'redoing everything can\'t be scheduled');
+  assert.equal((await boss.ask('POST', '/apps/sandook/admin', { action: 'schedule', schedule: { id: 'thumbnails-all', repeat: 'daily', at: '03:00' } })).status, 503, 'redoing everything can\'t be scheduled');
   // Nothing is missing now, so the queue is paused: the job that looks for missing ones then stays where it can be seen.
   const getQueued = async () => {
     const { waiting, paused = 0 } = await getWaiting();

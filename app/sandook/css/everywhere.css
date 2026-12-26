@@ -3,7 +3,7 @@
  *
  * Nextcloud loads its theme sheets after this one and sets its colours on :root and [data-theme-*], so everything here
  * is set on the body with a stronger selector. Whoever chose a high contrast theme, or has Windows ask for more
- * contrast, keeps Nextcloud's. Visitors who are not signed in have no data-theme on the body and follow the system. */
+ * contrast, keeps Nextcloud's. The :not(#_) makes a rule win over Nextcloud's longer ones. Visitors who are not signed in have no data-theme on the body and follow the system. */
 
 @media not all and (prefers-contrast: more) {
 	html body:not([data-theme-light-highcontrast], [data-theme-dark-highcontrast]) {
@@ -157,28 +157,28 @@
 	}
 
 	/* The bar and the menu lie on the canvas, the content is one rounded panel on it. */
-	html body #content-vue.content {
+	html body:not(#_) #content-vue.content {
 		background-color: var(--color-background-plain);
 	}
 
-	html body #content-vue .app-content {
+	html body:not(#_) #content-vue .app-content {
 		border: 0;
 		border-radius: var(--body-container-radius);
 		background-color: var(--color-main-background);
 	}
 
 	/* Menus and questions are a step above the panel. */
-	html body .v-popper__popper .v-popper__inner,
-	html body #header .header-menu__content,
-	html body .modal-container,
-	html body .unified-search-input__field {
+	html body:not(#_) .v-popper__popper .v-popper__inner,
+	html body:not(#_) #header .header-menu__content,
+	html body:not(#_) .modal-container,
+	html body:not(#_) .unified-search-input__field {
 		--color-main-background: var(--sandook-raised, #fff);
 		--color-main-background-rgb: var(--sandook-raised-rgb, 255, 255, 255);
 		background-color: var(--sandook-raised);
 	}
 
 	/* One wide pill to search. */
-	html body .unified-search-input__field {
+	html body:not(#_) .unified-search-input__field {
 		--resting-background: var(--sandook-raised);
 		--resting-background-hover: var(--sandook-hover);
 		height: 36px;
@@ -187,45 +187,45 @@
 		box-shadow: none;
 	}
 
-	html body .unified-search-input__field:hover:not(.unified-search-input__field--active) {
+	html body:not(#_) .unified-search-input__field:hover:not(.unified-search-input__field--active) {
 		background-color: var(--sandook-hover);
 	}
 
 	/* Entries of the menu on the left are pills. */
-	html body .app-navigation {
+	html body:not(#_) .app-navigation {
 		--default-clickable-area: 40px;
 		--border-radius-element: 999px;
 	}
 
-	html body .app-navigation input[type='search'],
-	html body .app-navigation .input-field__input {
+	html body:not(#_) .app-navigation input[type='search'],
+	html body:not(#_) .app-navigation .input-field__input {
 		border-radius: 999px;
 	}
 
-	html body .app-navigation .app-navigation-entry {
+	html body:not(#_) .app-navigation .app-navigation-entry {
 		border-radius: 999px;
 	}
 
-	html body .app-navigation .app-navigation-entry::before {
+	html body:not(#_) .app-navigation .app-navigation-entry::before {
 		display: none;
 	}
 
-	html body .app-navigation .app-navigation-entry.active,
-	html body .app-navigation .app-navigation-entry.active:hover {
+	html body:not(#_) .app-navigation .app-navigation-entry.active,
+	html body:not(#_) .app-navigation .app-navigation-entry.active:hover {
 		background-color: var(--color-primary-element-light) !important;
 	}
 
-	html body .app-navigation .app-navigation-entry.active :is(.app-navigation-entry-link, .app-navigation-entry-button, .app-navigation-entry-icon) {
+	html body:not(#_) .app-navigation .app-navigation-entry.active :is(.app-navigation-entry-link, .app-navigation-entry-button, .app-navigation-entry-icon) {
 		color: var(--color-primary-element-light-text) !important;
 		font-weight: 600;
 	}
 
-	html body .app-navigation .app-navigation-entry:not(.active):hover {
+	html body:not(#_) .app-navigation .app-navigation-entry:not(.active):hover {
 		background-color: var(--color-background-hover);
 	}
 
 	/* "New" in Files is the one yellow button. */
-	html body .files-list__header-upload-button button.button-vue {
+	html body:not(#_) .files-list__header-upload-button button.button-vue {
 		min-height: 44px;
 		padding-inline: 16px 24px;
 		border-radius: 999px;
@@ -233,12 +233,12 @@
 		color: var(--sandook-on-accent);
 	}
 
-	html body .files-list__header-upload-button button.button-vue:hover:not(:disabled) {
+	html body:not(#_) .files-list__header-upload-button button.button-vue:hover:not(:disabled) {
 		background-color: var(--sandook-accent-hover);
 	}
 
 	/* Signing in and public links. */
-	html body :is(.guest-box, .body-login-container) {
+	html body:not(#_) :is(.guest-box, .body-login-container) {
 		border: 1px solid var(--color-border);
 		border-radius: 16px;
 		background-color: var(--color-main-background);

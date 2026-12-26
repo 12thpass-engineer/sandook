@@ -20,7 +20,7 @@
   ];
   const ADMIN = [
     ['tasks', 'Background tasks', 'tasks'],
-    ['settings', 'Settings', 'film'],
+    ['settings', 'Settings', 'settings'],
   ];
   const PARENTS = { person: 'people', album: 'albums' };
 

@@ -168,7 +168,7 @@ await page.getByRole('button', { name: 'Continue' }).click();
 
 assert.equal(await page.getByRole('checkbox', { name: 'Encrypt with a vault' }).isChecked(), false, 'off unless chosen');
 await page.getByRole('checkbox', { name: 'Encrypt with a vault' }).check();
-await page.getByRole('button', { name: 'Continue' }).click();
+await page.getByRole('button', { name: 'Start Sandook' }).click();
 await page.getByText('The vault password needs at least 8 characters.').waitFor();
 await checkLayout(page, 'Encryption');
 await page.getByRole('checkbox', { name: 'Encrypt with a vault' }).uncheck();

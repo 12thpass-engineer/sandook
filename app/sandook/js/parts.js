@@ -41,10 +41,7 @@
     video: 'M3 5h13v14H3zM17 10l5-4v12l-5-4z',
     folder: 'M2 5q0-2 2-2h5l3 3h8q2 0 2 2v10q0 2-2 2H4q-2 0-2-2z',
     tasks: 'M4 6h10v3H4zM4 11h16v3H4zM4 16h7v3H4z',
-    film: 'M3 4h18v16H3zM5 6v2h2V6zM5 11v2h2v-2zM5 16v2h2v-2zM17 6v2h2V6zM17 11v2h2v-2zM17 16v2h2v-2zM9 6v12h6V6z',
-    picture: 'M3 4h18v16H3zM5 18h14l-5-7-3 4-2-2z',
-    moon: 'M20 14A8 8 0 1 1 10 4a7 7 0 0 0 10 10z',
-    file: 'M5 2h9l5 5v15H5zM13 3v5h5zM8 12v2h8v-2zM8 16v2h8v-2z',
+    settings: 'M4 5h9v2H4zM17 5h3v2h-3zM14 3h2v6h-2zM4 11h3v2H4zM11 11h9v2h-9zM8 9h2v6H8zM4 17h9v2H4zM17 17h3v2h-3zM14 15h2v6h-2z',
     play: 'M7 4l13 8-13 8z',
     check: 'M5 12l5 5 9-10',
   };

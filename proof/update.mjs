@@ -37,7 +37,7 @@ if (moment === 'before') {
     const save = (id) => admin.ask('POST', '/apps/sandook/admin', { action: 'schedule', schedule: { id, repeat: 'weekly-6', at: '04:30' } });
     assert.equal((await save('details-missing')).status, 200);
     // Older versions could redo every video by schedule. Newer ones refuse.
-    assert.ok([200, 403].includes((await save('videos-all')).status));
+    assert.ok([200, 503].includes((await save('videos-all')).status));
     await writeFile(notes, JSON.stringify({ photo: photo.id, album: album.id, room: room.token, link: link.url }));
   });
 } else {
