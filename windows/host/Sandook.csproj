@@ -12,7 +12,7 @@
     <RootNamespace>SandookForWindows</RootNamespace>
     <AssemblyTitle>Sandook</AssemblyTitle>
     <Product>Sandook</Product>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationIcon>..\build\sandook.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
