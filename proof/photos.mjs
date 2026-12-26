@@ -408,7 +408,7 @@ await step('the photo pages work in a browser', async () => {
     assert.equal(await page.$('.sandook-viewer'), null);
 
     await go('map', '.map canvas');
-    note(	he map is open: ${describeMemory()}`);
+    note(`the map is open: ${describeMemory()}`);
     await page.waitForSelector('.found .photo');
     await picture('map');
     await go('videos', '.photo .length');
