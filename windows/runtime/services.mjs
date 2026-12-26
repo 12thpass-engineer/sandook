@@ -433,8 +433,11 @@ export class Services {
     // Unfinished work of these stays in the job queue for the next start.
     await Promise.all([this.#endTree(workers), this.#endTree(chatWorkers), this.#endTree(photoServer)]);
     if (jobs && jobs.child.exitCode === null) {
-      await this.#askQueue(jobs.port, 'SHUTDOWN SAVE');
-      await Promise.race([jobs.exited, sleep(30_000, undefined, { ref: false })]);
+      // On a very busy PC a message can get lost, so it is asked again.
+      for (let attempt = 0; attempt < 6 && jobs.child.exitCode === null; attempt++) {
+        await this.#askQueue(jobs.port, 'SHUTDOWN SAVE');
+        await Promise.race([jobs.exited, sleep(5000, undefined, { ref: false })]);
+      }
       jobs.child.kill();
     }
     await this.#endTree(queue); // it only holds copies of what is in the database
