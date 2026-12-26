@@ -349,7 +349,7 @@ const openBrowser = async () => {
     const problems = [];
     page.on('pageerror', (error) => problems.push(`error: ${error.message}`));
     page.on('console', (message) => message.type() === 'error' && message.location().url.includes('sandook') && problems.push(`console: ${message.text()}`));
-    page.on('response', (response) => response.status() >= 400 && /sandook|photos-api/.test(response.url()) && problems.push(`${response.status()} ${response.request().method()} ${response.url()}`));
+    page.on('response', (response) => response.status() >= 400 && /sandook|photos-api|remote\.php/.test(response.url()) && problems.push(`${response.status()} ${response.request().method()} ${response.url()}`));
     await page.goto(`${nextcloud.url}/login`);
     await page.fill('input[name=user]', name);
     await page.fill('input[name=password]', password);
@@ -435,7 +435,10 @@ await step('the photo pages work in a browser', async () => {
     await page.click('.photo .open');
     await page.click('.sandook-viewer >> text="Delete"');
     await page.click('.sandook-dialog button.main');
-    await until('it to be deleted', async () => !(await ashaPhotos.canSee(gone.id)));
+    await until('it to be deleted', async () => !(await ashaPhotos.canSee(gone.id)), 15).catch(async (error) => {
+      await picture('delete-failed');
+      throw new Error(`${error.message}. Problems: ${problems.join(' | ')}. Message: ${await page.locator('.sandook-message').allTextContents()}`);
+    });
     assert.ok(!(await asha.list('/')).includes('delete me.jpg'));
     assert.deepEqual(problems.filter((problem) => !/smart/.test(problem)), []);
   } finally {
