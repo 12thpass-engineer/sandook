@@ -15,7 +15,7 @@
 
   /** A page with photos under a title. Gives back how to clean up when another page opens. */
   const showPhotos = async (page, source, { head, empty, albumId } = {}) => {
-    const grid = new Grid({ scroller: page, onOpen: openPhoto, albumId });
+    const grid = new Grid({ scroller: page, onOpen: openPhoto, albumId, onChange: () => head?.say(countPhotos(grid.total)) });
     await grid.show(source);
     head?.say(countPhotos(grid.total));
     page.append(grid.total > 0 ? grid.element : h('p', { class: 'empty' }, empty));

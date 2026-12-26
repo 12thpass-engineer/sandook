@@ -284,6 +284,34 @@ await step('300 photos can be added and their folder renamed', async () => {
   note(`all 300 had thumbnails ${(prepared / 1000).toFixed(1)} s later, although their folder was renamed meanwhile`);
 });
 
+await step('folders can be renamed and deleted again and again while their photos are being prepared', async () => {
+  const folder = path.join(nextcloud.home, 'data', 'asha', 'files', 'Busy');
+  await mkdir(folder);
+  await Promise.all(Array.from({ length: 200 }, (_, index) => writeFile(path.join(folder, `busy ${index}.jpg`), makePicture(`busy ${index}`))));
+  await nextcloud.occ('files:scan', 'asha');
+  const times = [];
+  let name = 'Busy';
+  for (let count = 0; count < 6; count++) {
+    await sleep(700);
+    const startedAt = Date.now();
+    await asha.move(`/${name}`, `/Busy ${count}`);
+    times.push(Date.now() - startedAt);
+    name = `Busy ${count}`;
+  }
+  note(`renaming a folder in use took ${times.join(', ')} ms`);
+  assert.deepEqual((await asha.list('/')).filter((other) => other.startsWith('Busy')), [name], 'no half copies');
+  assert.equal((await asha.list(`/${name}`)).length, 200);
+  const list = async () => (await ashaPhotos.json('POST', '/search/metadata', { originalFileName: 'busy ', size: 1000 })).assets.items;
+  await until('all to be there', async () => (await list()).length === 200);
+  await asha.dav('DELETE', `/${name}`);
+  await until('all to go', async () => (await list()).length === 0);
+  await asha.restore(name);
+  await until('all to come back with thumbnails', async () => {
+    const items = await list();
+    return items.length === 200 && (await Promise.all(items.map(({ id }) => ashaPhotos.canSee(id)))).every(Boolean);
+  }, 120);
+});
+
 const getPlaces = async (photos) => (await photos.json('GET', '/map/markers?withPartners=true')).map(({ id }) => id);
 
 await step('photos from a shared folder are also on the map and in search, for people who chose them', async () => {
@@ -435,11 +463,12 @@ await step('the photo pages work in a browser', async () => {
     await page.click('.photo .open');
     await page.click('.sandook-viewer >> text="Delete"');
     await page.click('.sandook-dialog button.main');
-    await until('it to be deleted', async () => !(await ashaPhotos.canSee(gone.id)), 15).catch(async (error) => {
+    await until('it to be deleted', async () => !(await ashaPhotos.getTimeline()).includes(gone.id), 15).catch(async (error) => {
       await picture('delete-failed');
       throw new Error(`${error.message}. Problems: ${problems.join(' | ')}. Message: ${await page.locator('.sandook-message').allTextContents()}`);
     });
     assert.ok(!(await asha.list('/')).includes('delete me.jpg'));
+    await page.waitForFunction(() => document.querySelector('.head p').textContent.startsWith('0 '));
     assert.deepEqual(problems.filter((problem) => !/smart/.test(problem)), []);
   } finally {
     await browser.close();

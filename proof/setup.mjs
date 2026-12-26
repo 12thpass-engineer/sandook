@@ -269,7 +269,52 @@ const addRoutes = async (app) => {
   await writeFile(file, text.replace(marker, () => routes + marker));
 };
 
+/** Renaming on Windows fails while any program has a file open in the folder, which often only takes a moment. */
+const patientRenames = async (app) => {
+  const change = async (file, old, text) => {
+    const content = await readFile(file, 'utf8');
+    if (content.split(old).length !== 2) {
+      throw new Error(`${file} is not as expected.`);
+    }
+    await writeFile(file, content.replace(old, () => text));
+  };
+  await change(
+    path.join(app, 'runtime', 'php', 'windows.php'),
+    'namespace NextcloudServer {',
+    `namespace NextcloudServer {
+	/** Tries for eight seconds, but only on one drive, as moving to another drive needs a copy anyway. */
+	function rename(string $from, string $to): bool {
+		$isSameDrive = strcasecmp(substr($from, 0, 2), substr($to, 0, 2)) === 0;
+		for ($attempt = 0; $attempt < ($isSameDrive ? 40 : 1); $attempt++) {
+			if (@\\rename($from, $to)) {
+				return true;
+			}
+			clearstatcache();
+			if (!file_exists($from)) {
+				return false;
+			}
+			usleep(200_000);
+		}
+		return false;
+	}
+`,
+  );
+  const local = path.join(app, 'corrected', 'Local.php');
+  await change(local, 'if (@rename($absoluteSource, $absoluteTarget)) {', 'if (\\NextcloudServer\\rename($absoluteSource, $absoluteTarget)) {');
+  await change(
+    local,
+    'if (!$this->copy($source, $target)) {',
+    `// A copy of a folder that is in use could stay behind half finished.
+		if ($this->is_dir($source) && strcasecmp(substr($absoluteSource, 0, 2), substr($absoluteTarget, 0, 2)) === 0) {
+			return false;
+		}
+
+		if (!$this->copy($source, $target)) {`,
+  );
+};
+
 export const startNextcloud = async ({ app, work, folders = [], extraApps = [] }) => {
+  await patientRenames(app);
   await addRoutes(app);
   cpSync(path.resolve(import.meta.dirname, '..', 'app', 'sandook'), path.join(app, 'nextcloud', 'apps', 'sandook'), { recursive: true });
   const home = path.join(work, 'Library');

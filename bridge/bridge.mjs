@@ -13,6 +13,9 @@ const CHECK_EVERY_MS = 5000;
 const FIRST_RETRY_MS = 3000;
 const MOST_TRIES = 12;
 const PREPARE_AGAIN_MS = 5000;
+const READING_QUEUES = ['metadataExtraction', 'thumbnailGeneration', 'videoConversion', 'sidecar', 'library'];
+const LONGEST_WAIT_MS = 6000;
+const LONGEST_HOLD_MS = 20_000;
 const PERMISSION_READ = 1;
 const SHARE = { user: 0, group: 1, memberOfGroup: 2 };
 const APPLIES_TO = { everyone: 1, group: 2, user: 3 };
@@ -111,6 +114,9 @@ export class Bridge {
   #secret;
   #timer;
   #isStopped = false;
+  #holds = 0;
+  #held = new Set();
+  #holdTimer;
   #running;
   #isWanted = false;
   #log;
@@ -152,6 +158,8 @@ export class Bridge {
   async stop() {
     this.#isStopped = true;
     clearInterval(this.#timer);
+    this.#holds = 0;
+    await this.#release().catch(() => {}); // never leaves Immich waiting
     await this.#running;
     this.#server?.closeAllConnections();
     await new Promise((resolve) => (this.#server ? this.#server.close(resolve) : resolve()));
@@ -633,6 +641,44 @@ export class Bridge {
     }
   }
 
+  /**
+   * Windows can't rename or delete a folder while a file in it is being read. Immich finishes what it is reading, and
+   * waits with the rest until the folder has moved.
+   */
+  async #hold() {
+    this.#holds++;
+    clearTimeout(this.#holdTimer);
+    this.#holdTimer = setTimeout(() => {
+      this.#holds = 0;
+      void this.#release().catch((error) => this.#log(`bridge: ${error.message}`));
+    }, LONGEST_HOLD_MS);
+    const getBusy = async () => (await this.#callAsAdmin('GET', '/queues')).filter(({ name, statistics }) => READING_QUEUES.includes(name) && statistics.active + statistics.waiting > 0);
+    const busy = await getBusy();
+    for (const { name } of busy.filter((queue) => !queue.isPaused)) {
+      this.#held.add(name);
+      await this.#callAsAdmin('PUT', `/queues/${name}`, { isPaused: true });
+    }
+    const until = Date.now() + LONGEST_WAIT_MS;
+    while (busy.length > 0 && Date.now() < until && (await getBusy()).some(({ statistics }) => statistics.active > 0)) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return {};
+  }
+
+  async #release() {
+    this.#holds = Math.max(0, this.#holds - 1);
+    if (this.#holds > 0) {
+      return {};
+    }
+    clearTimeout(this.#holdTimer);
+    const names = [...this.#held];
+    this.#held.clear();
+    for (const name of names) {
+      await this.#callAsAdmin('PUT', `/queues/${name}`, { isPaused: false });
+    }
+    return {};
+  }
+
   /** What the admin may see and change of Immich's background work. Nextcloud has checked that it is the admin. */
   async #administer({ action, queue, command, isForced, settings }) {
     if (queue !== undefined && !QUEUES.includes(queue)) {
@@ -709,6 +755,8 @@ export class Bridge {
         return { files: rows };
       },
       'POST /admin': async (question) => this.#administer(question),
+      'POST /hold': () => this.#hold(),
+      'POST /release': () => this.#release(),
       'PUT /choices': async ({ uid, fileId, isShown }) => {
         await this.#nextcloud.query('INSERT INTO sandook_choices VALUES ($1, $2, $3) ON CONFLICT (fileid, uid) DO UPDATE SET is_shown = excluded.is_shown', [Number(fileId), String(uid), isShown === true]);
         this.wake();

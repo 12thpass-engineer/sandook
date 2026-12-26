@@ -123,7 +123,9 @@
     remove(ids) {
       for (const month of this.#months) {
         if (month.photos?.some(({ id }) => ids.includes(id))) {
-          month.photos = month.photos.filter(({ id }) => !ids.includes(id));
+          const left = month.photos.filter(({ id }) => !ids.includes(id));
+          this.total -= month.photos.length - left.length;
+          month.photos = left;
           this.#draw(month);
         }
       }
