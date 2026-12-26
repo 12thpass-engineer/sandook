@@ -1,50 +1,99 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// The menu on the left, the search field, and which page is open.
 (() => {
   'use strict';
 
-  const photos = `${OC.getRootPath()}/photos-api`;
-  const state = document.querySelector('#sandook-state');
-  const days = document.querySelector('#sandook-days');
+  const { h, icon, pages } = window.Sandook;
+  const app = document.querySelector('#sandook');
+  const side = app.querySelector('.side');
+  const outlet = app.querySelector('.page');
+  const isAdmin = app.dataset.admin === 'true';
 
-  const get = async (route) => {
-    const response = await fetch(photos + route);
-    if (!response.ok) {
-      throw new Error(`${route}: ${response.status}`);
-    }
-    return response.json();
-  };
+  const MENU = [
+    ['', 'Timeline', 'timeline'],
+    ['people', 'People', 'people'],
+    ['albums', 'Albums', 'albums'],
+    ['map', 'Map', 'map'],
+    ['favourites', 'Favourites', 'heart'],
+    ['videos', 'Videos', 'video'],
+    ['folders', 'Folders', 'folder'],
+  ];
+  const ADMIN = [
+    ['tasks', 'Background tasks', 'tasks'],
+    ['set-videos', 'Videos', 'film'],
+    ['set-thumbnails', 'Thumbnails', 'picture'],
+    ['set-nightly', 'Nightly tasks', 'moon'],
+  ];
+  const PARENTS = { person: 'people', album: 'albums' };
 
-  const show = async () => {
-    const session = await fetch(OC.generateUrl('/apps/sandook/session'), { method: 'POST', headers: { requesttoken: OC.requestToken } });
-    if (!session.ok) {
-      throw new Error(`session: ${session.status}`);
-    }
-    const buckets = await get('/timeline/buckets?withPartners=true');
-    let total = 0;
-    for (const { timeBucket, count } of buckets) {
-      const { id, localDateTime = [], fileCreatedAt = [] } = await get(`/timeline/bucket?withPartners=true&timeBucket=${encodeURIComponent(timeBucket)}`);
-      const dates = id.map((_, index) => String(localDateTime[index] ?? fileCreatedAt[index] ?? timeBucket).slice(0, 10));
-      for (const date of new Set(dates)) {
-        const title = document.createElement('h3');
-        title.textContent = new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-        const row = document.createElement('div');
-        row.className = 'day';
-        for (const photo of id.filter((_, index) => dates[index] === date)) {
-          const image = document.createElement('img');
-          image.loading = 'lazy';
-          image.alt = '';
-          image.src = `${photos}/assets/${photo}/thumbnail`;
-          row.append(image);
-        }
-        days.append(title, row);
+  const field = h('input', { type: 'search', placeholder: 'Search your photos', 'aria-label': 'Search your photos', maxlength: 200 });
+  const makeLinks = (items) => items.map(([id, label, picture]) => h('a', { href: `#${id}`, 'data-id': id }, icon(picture), label));
+  side.append(
+    h(
+      'form',
+      {
+        role: 'search',
+        onsubmit: (event) => {
+          event.preventDefault();
+          const text = field.value.trim();
+          window.location.hash = text ? `search-${encodeURIComponent(text)}` : '';
+        },
+      },
+      field,
+    ),
+    ...makeLinks(MENU),
+    ...(isAdmin ? [h('h2', {}, 'Administration'), ...makeLinks(ADMIN)] : []),
+  );
+
+  /** `#album-1234` is the page "album" with "1234". */
+  const readAddress = () => {
+    const text = window.location.hash.slice(1);
+    const found = text.match(/^(person|album|search)-(.+)$/);
+    if (found) {
+      try {
+        return { name: found[1], detail: decodeURIComponent(found[2]) };
+      } catch {
+        return { name: 'timeline' };
       }
-      total += count;
     }
-    state.textContent = total === 1 ? '1 photo or video' : `${total} photos and videos`;
+    return { name: text && Object.hasOwn(pages, text) ? text : 'timeline' };
   };
 
-  show().catch((error) => {
-    console.error(error);
-    state.textContent = 'Your photos could not be loaded. Reload the page to try again.';
-  });
+  let close;
+  let turn = 0;
+  const open = async () => {
+    const mine = ++turn;
+    close?.();
+    close = undefined;
+    const { name, detail } = readAddress();
+    const current = PARENTS[name] ?? (name === 'timeline' ? '' : name);
+    for (const link of side.querySelectorAll('a')) {
+      if (link.dataset.id === current) {
+        link.setAttribute('aria-current', 'page');
+      } else {
+        link.removeAttribute('aria-current');
+      }
+    }
+    field.value = name === 'search' ? detail : '';
+    // Each page gets its own place, so a slow page that is no longer wanted can't write into the next one.
+    const page = h('div', { class: `sheet sheet-${name}` });
+    outlet.replaceChildren(page);
+    page.append(h('p', { class: 'loading', role: 'status' }, 'Loading'));
+    try {
+      const done = await pages[name](page, detail);
+      page.querySelector(':scope > .loading')?.remove();
+      if (mine === turn) {
+        close = done;
+      } else {
+        done?.();
+      }
+    } catch (error) {
+      console.error(error);
+      page.replaceChildren(h('p', { class: 'problem' }, error.status === 404 ? 'This is no longer there.' : 'This page could not be loaded.'), h('button', { type: 'button', class: 'plain', onclick: open }, 'Try again'));
+    }
+  };
+
+  window.Sandook.reload = open;
+  window.addEventListener('hashchange', open);
+  void open();
 })();

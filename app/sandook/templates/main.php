@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+/** @var array $_ */
 ?>
-<main id="app-content" class="sandook">
-	<h2>Timeline</h2>
-	<p id="sandook-state" role="status">Loading your photos</p>
-	<div id="sandook-days"></div>
-</main>
+<div id="sandook" data-admin="<?php p($_['isAdmin'] ? 'true' : 'false'); ?>">
+	<nav class="side" aria-label="Photos"></nav>
+	<main class="page" tabindex="-1"></main>
+</div>

@@ -14,11 +14,11 @@ const { step, note, finish } = createReport();
 const connected = path.join(work, 'Old photos');
 const plain = await readFile(path.join(samples, 'plain.jpg'));
 /** The same picture as a different file each time. */
-const picture = (text) => Buffer.concat([plain, Buffer.from(text)]);
+const makePicture = (text) => Buffer.concat([plain, Buffer.from(text)]);
 const hash = (content) => createHash('sha256').update(content).digest('hex');
 
 await mkdir(path.join(connected, '1998'), { recursive: true });
-await writeFile(path.join(connected, '1998', 'wedding.jpg'), picture('wedding'));
+await writeFile(path.join(connected, '1998', 'wedding.jpg'), makePicture('wedding'));
 
 let nextcloud;
 let immich;
@@ -142,7 +142,7 @@ await step('deleted photos disappear, and come back with everything', async () =
   await asha.dav('DELETE', '/Sorted ünïcode/renamed beach.jpg');
   const { ms } = await until('it to disappear', async () => !(await ashaPhotos.getTimeline()).includes(beach.id));
   note(`it was gone after ${ms} ms`);
-  await asha.upload('/Sorted ünïcode/renamed beach.jpg', picture('another one'));
+  await asha.upload('/Sorted ünïcode/renamed beach.jpg', makePicture('another one'));
   const { result: other } = await ready(ashaPhotos, 'renamed beach.jpg');
   assert.notEqual(other.id, beach.id, 'a new file with the old name is another photo');
   assert.equal(other.isFavorite, false);
@@ -186,7 +186,7 @@ await step('sharing a folder tells the other person, who chooses whether it is i
 });
 
 await step('sharing follows photos and folders', async () => {
-  await asha.upload('/Goa trip/later.jpg', picture('later'));
+  await asha.upload('/Goa trip/later.jpg', makePicture('later'));
   const { result: later } = await ready(ashaPhotos, 'later.jpg');
   await until('Ben to see a photo that was added later', () => benPhotos.canSee(later.id));
   await asha.move('/Goa trip/later.jpg', '/Sorted ünïcode/later.jpg');
@@ -218,10 +218,10 @@ await step('sharing with a group works, and ends for someone who leaves the grou
 
 await step('others can add photos to a shared folder, and a photo can move to someone else', async () => {
   await ben.makeFolder('/Family album');
-  await ben.upload('/Family album/first.jpg', picture('first'));
+  await ben.upload('/Family album/first.jpg', makePicture('first'));
   await ready(benPhotos, 'first.jpg');
   await share(ben, '/Family album', { shareWith: 'asha', permissions: 15 });
-  await asha.upload('/Family album/from Asha.jpg', picture('from Asha'));
+  await asha.upload('/Family album/from Asha.jpg', makePicture('from Asha'));
   await ready(benPhotos, 'from Asha.jpg');
   const mine = await ashaPhotos.find('later.jpg');
   const own = await ashaPhotos.json('POST', '/albums', { albumName: 'Only mine', assetIds: [mine.id] });
@@ -247,7 +247,7 @@ await step('a connected folder shows only for people who choose it', async () =>
   });
   assert.equal((await ashaPhotos.getTimeline()).length, before, 'Asha did not choose it');
   assert.ok(timeline.length > 0);
-  await writeFile(path.join(connected, '1998', 'from Explorer.jpg'), picture('from Explorer'));
+  await writeFile(path.join(connected, '1998', 'from Explorer.jpg'), makePicture('from Explorer'));
   await until('a photo added in File Explorer', async () => {
     await ben.list('/Old photos/1998');
     return (await benPhotos.getTimeline()).length === 5;
@@ -260,7 +260,7 @@ await step('a connected folder shows only for people who choose it', async () =>
 await step('nothing is lost while the bridge is off', async () => {
   await bridge.stop();
   await asha.move('/Sorted ünïcode/other.jpg', '/moved while off.jpg');
-  await asha.upload('/new while off.jpg', picture('while off'));
+  await asha.upload('/new while off.jpg', makePicture('while off'));
   bridge = await createBridge({ modules, nextcloud, immich });
   await until('the move', async () => (await ashaPhotos.find('moved while off.jpg'))?.id === beach.id);
   await checkBeach('after the bridge was off');
@@ -270,7 +270,7 @@ await step('nothing is lost while the bridge is off', async () => {
 await step('300 photos can be added and their folder renamed', async () => {
   const folder = path.join(nextcloud.home, 'data', 'asha', 'files', 'Many');
   await mkdir(folder);
-  await Promise.all(Array.from({ length: 300 }, (_, index) => writeFile(path.join(folder, `many ${index}.jpg`), picture(`many ${index}`))));
+  await Promise.all(Array.from({ length: 300 }, (_, index) => writeFile(path.join(folder, `many ${index}.jpg`), makePicture(`many ${index}`))));
   await nextcloud.occ('files:scan', 'asha');
   const list = async () => (await ashaPhotos.json('POST', '/search/metadata', { originalFileName: 'many ', size: 1000 })).assets.items;
   const { ms } = await until('all to be added', async () => (await list()).length === 300, 120);
@@ -306,7 +306,7 @@ await step('photos from a shared folder are also on the map and in search, for p
 
 await step('a choice for a folder inside a shared folder counts for that folder', async () => {
   await asha.makeFolder('/Goa 2026/Hotel');
-  await asha.upload('/Goa 2026/Hotel/room.jpg', picture('room'));
+  await asha.upload('/Goa 2026/Hotel/room.jpg', makePicture('room'));
   const { result: room } = await ready(ashaPhotos, 'room.jpg');
   await until('Ben to see it', async () => (await benPhotos.getTimeline()).includes(room.id));
   await benPhotos.setTimeline(await asha.getId('/Goa 2026/Hotel'), false);
@@ -335,29 +335,134 @@ await step('a single photo can be shared without its folder', async () => {
   await asha.ocs('DELETE', `/apps/files_sharing/api/v1/shares/${single.id}`);
   await until('Ben to lose it', async () => !(await benPhotos.canSee(id)));
 });
-await step('the timeline page works in a browser', async () => {
+const openBrowser = async () => {
   const { chromium } = createRequire(path.join(tools, 'package.json'))('playwright-core');
   const browser = await chromium.launch({ channel: 'msedge' });
-  try {
-    const page = await browser.newPage({ viewport: { width: 1360, height: 900 } });
+  const screens = path.join(work, 'screens');
+  await mkdir(screens, { recursive: true });
+  /** Someone at a computer. Everything that goes wrong on a page is kept. */
+  const signIn = async ({ name, password }) => {
+    const context = await browser.newContext({ viewport: { width: 1360, height: 860 } });
+    const page = await context.newPage();
+    const problems = [];
+    page.on('pageerror', (error) => problems.push(`error: ${error.message}`));
+    page.on('console', (message) => message.type() === 'error' && message.location().url.includes('sandook') && problems.push(`console: ${message.text()}`));
+    page.on('response', (response) => response.status() >= 400 && /sandook|photos-api/.test(response.url()) && problems.push(`${response.status()} ${response.request().method()} ${response.url()}`));
     await page.goto(`${nextcloud.url}/login`);
-    await page.fill('input[name=user]', people.ben.name);
-    await page.fill('input[name=password]', people.ben.password);
+    await page.fill('input[name=user]', name);
+    await page.fill('input[name=password]', password);
     await page.click('button[type=submit]');
     await page.waitForURL((url) => !url.pathname.includes('/login'));
-    await page.goto(`${nextcloud.url}/apps/sandook/`);
-    await page.waitForFunction(() => /photo/.test(document.querySelector('#sandook-state')?.textContent) && !/Loading|not/.test(document.querySelector('#sandook-state').textContent), undefined, { timeout: 60_000 });
-    await page.waitForFunction(() => [...document.querySelectorAll('#sandook-days img')].every((image) => image.complete && image.naturalWidth > 0), undefined, { timeout: 60_000 });
-    await page.keyboard.press('Escape');
+    const go = async (hash, wait) => {
+      await page.goto(`${nextcloud.url}/apps/sandook/#${hash}`);
+      await page.waitForSelector(wait, { timeout: 30_000 });
+      await page.waitForFunction(() => !document.querySelector('#sandook .loading') && [...document.querySelectorAll('#sandook .photo img')].every((image) => image.complete), undefined, { timeout: 30_000 });
+    };
+    return { page, problems, go, picture: async (file) => page.screenshot({ path: path.join(screens, `${file}.png`) }), close: () => context.close() };
+  };
+  return { signIn, close: () => browser.close() };
+};
+
+await step('the photo pages work in a browser', async () => {
+  const browser = await openBrowser();
+  try {
+    const { page, problems, go, picture } = await browser.signIn(people.asha);
+    assert.match(page.url(), /\/apps\/sandook/, 'it opens with the timeline');
+    await go('', '.photo');
     await sleep(1500);
-    await mkdir(path.join(work, 'screens'), { recursive: true });
-    await page.screenshot({ path: path.join(work, 'screens', 'timeline.png') });
-    note(await page.textContent('#sandook-state'));
+    await picture('timeline');
+    const { length } = await page.$$('.photo');
+    assert.ok(length > 10, `${length} photos`);
+
+    await page.click('.photo .pick', { force: true });
+    await page.click('text="Add to album"');
+    await page.fill('.sandook-dialog input', 'From the browser');
+    await page.click('.sandook-dialog button.main');
+    await page.waitForSelector('.sandook-message');
+    await go('albums', '.covers a');
+    await page.waitForSelector('text="From the browser"');
+    await picture('albums');
+    await page.click('text="From the browser"');
+    await page.waitForSelector('.photo');
+
+    await go('', '.photo');
+    await page.click('.photo .open');
+    await page.waitForSelector('.sandook-viewer .about h2');
+    await page.waitForFunction(() => document.querySelector('.sandook-viewer .stage img, .sandook-viewer .stage video')?.getBoundingClientRect().height > 100);
+    await picture('viewer');
+    await page.click('text="Next"');
+    await page.waitForSelector('.sandook-viewer .about h2');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.$('.sandook-viewer'), null);
+
+    await go('map', '.map canvas');
+    await page.waitForSelector('.found .photo');
+    await picture('map');
+    await go('videos', '.photo .length');
+    await go('favourites', '.photo');
+    await go('people', '.empty');
+    await go('search-Goa', '.sheet-search');
+    await go('search-iphone', '.photo');
+
+    await go('folders', '.folders li');
+    await picture('folders');
+    const row = page.locator('.folders li', { hasText: 'Goa 2026' });
+    assert.equal(await row.locator('input').isChecked(), true);
+    await row.locator('input').uncheck();
+    await until('the choice', async () => !(await ashaPhotos.getTimeline()).includes(shared.id));
+    await row.locator('input').check();
+    await until('the choice', async () => (await ashaPhotos.getTimeline()).includes(shared.id));
+    assert.equal(await page.$('a[href="#tasks"]'), null, 'only admins see the background tasks');
+    assert.equal((await ashaPhotos.browser.ask('POST', '/apps/sandook/admin', { action: 'read' })).status, 403);
+
+    await asha.upload('/delete me.jpg', makePicture('delete me'));
+    const { result: gone } = await ready(ashaPhotos, 'delete me.jpg');
+    await go('search-delete me', '.photo');
+    await page.click('.photo .open');
+    await page.click('.sandook-viewer >> text="Delete"');
+    await page.click('.sandook-dialog button.main');
+    await until('it to be deleted', async () => !(await ashaPhotos.canSee(gone.id)));
+    assert.ok(!(await asha.list('/')).includes('delete me.jpg'));
+    assert.deepEqual(problems.filter((problem) => !/smart/.test(problem)), []);
   } finally {
     await browser.close();
   }
 });
 
+await step('the admin controls the background tasks in a browser', async () => {
+  const browser = await openBrowser();
+  try {
+    const { page, problems, go, picture } = await browser.signIn({ name: 'admin', password: nextcloud.adminPassword });
+    await go('tasks', '.job');
+    await picture('tasks');
+    const job = page.locator('.job', { hasText: 'Make thumbnails' });
+    await job.locator('text="Pause"').or(job.locator('text="Only missing"')).first().waitFor();
+    await job.locator('[aria-label^="More at once"]').click();
+    await page.waitForFunction(() => document.querySelector('.job .limit strong').textContent === '4');
+    await page.click('text="Pause everything"');
+    await page.waitForSelector('text="Resume everything"');
+    await asha.upload('/while paused.jpg', makePicture('while paused'));
+    await sleep(4000);
+    assert.equal(await ashaPhotos.find('while paused.jpg'), undefined, 'nothing is done while paused');
+    await page.click('text="Resume everything"');
+    await ready(ashaPhotos, 'while paused.jpg');
+    await go('set-thumbnails', '.settings select');
+    await picture('thumbnails');
+    await page.locator('.settings label', { hasText: 'Large picture' }).locator('select').selectOption('1080');
+    await page.waitForSelector('.sandook-message');
+    await go('set-nightly', '.settings input[type=time]');
+    await page.fill('.settings input[type=time]', '04:30');
+    await page.dispatchEvent('.settings input[type=time]', 'change');
+    await page.waitForSelector('.sandook-message');
+    await go('set-videos', '.settings select');
+    await picture('videos');
+    await go('set-nightly', '.settings input[type=time]');
+    assert.equal(await page.inputValue('.settings input[type=time]'), '04:30', 'it was saved');
+    assert.deepEqual(problems, []);
+  } finally {
+    await browser.close();
+  }
+});
 await step('turning off an account or signing out closes the photos too', async () => {
   const { id } = await ashaPhotos.find('new while off.jpg');
   const second = await openPhotos(asha);

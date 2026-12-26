@@ -16,6 +16,10 @@ const PERMISSION_READ = 1;
 const SHARE = { user: 0, group: 1, memberOfGroup: 2 };
 const APPLIES_TO = { everyone: 1, group: 2, user: 3 };
 
+/** The parts of Immich's background work and settings the admin can reach. */
+const QUEUES = ['thumbnailGeneration', 'videoConversion', 'metadataExtraction', 'library', 'smartSearch', 'faceDetection', 'facialRecognition'];
+const SETTINGS = ['ffmpeg', 'image', 'nightlyTasks', 'job'];
+
 /** Marks the hidden albums that carry photos shared without their folder. */
 export const SHARED_ALBUM = 'sandook:shared';
 
@@ -618,6 +622,53 @@ export class Bridge {
     }
   }
 
+  /** What the admin may see and change of Immich's background work. Nextcloud has checked that it is the admin. */
+  async #administer({ action, queue, command, isForced, settings }) {
+    if (queue !== undefined && !QUEUES.includes(queue)) {
+      return undefined;
+    }
+    switch (action) {
+      case 'read': {
+        const [queues, config] = await Promise.all([this.#callAsAdmin('GET', '/queues'), this.#callAsAdmin('GET', '/system-config')]);
+        return {
+          queues: QUEUES.map((name) => queues.find((other) => other.name === name)).filter(Boolean),
+          settings: Object.fromEntries(SETTINGS.map((name) => [name, config[name]])),
+          isSearchByWordsReady: config.machineLearning.enabled,
+        };
+      }
+      case 'pause':
+      case 'resume': {
+        await this.#callAsAdmin('PUT', `/queues/${queue}`, { isPaused: action === 'pause' });
+        return {};
+      }
+      case 'clear': {
+        await this.#callAsAdmin('DELETE', `/queues/${queue}/jobs`, { failed: true });
+        return {};
+      }
+      case 'start': {
+        await this.#callAsAdmin('PUT', `/jobs/${queue}`, { command: 'start', force: isForced === true });
+        return {};
+      }
+      case 'save': {
+        const config = await this.#callAsAdmin('GET', '/system-config');
+        for (const name of SETTINGS) {
+          for (const [key, value] of Object.entries(settings?.[name] ?? {})) {
+            const isGroup = typeof value === 'object' && value !== null;
+            if (!Object.hasOwn(config[name], key) || (isGroup && Object.keys(value).some((inner) => !Object.hasOwn(config[name][key], inner)))) {
+              return undefined;
+            }
+            config[name][key] = isGroup ? { ...config[name][key], ...value } : value;
+          }
+        }
+        await this.#callAsAdmin('PUT', '/system-config', config);
+        return {};
+      }
+      default: {
+        return undefined;
+      }
+    }
+  }
+
   // questions from the Nextcloud app, on this PC only
 
   async #listen(port) {
@@ -631,6 +682,22 @@ export class Bridge {
         await this.#call('POST', '/auth/logout', undefined, String(token)).catch(() => {});
         return {};
       },
+      'POST /folders': async ({ uid, fileIds }) => {
+        const { rows } = await this.#nextcloud.query(
+          `SELECT folder.fileid AS "fileId", choice.is_shown AS "isShown",
+            (SELECT count(*)::integer FROM sandook_files AS files INNER JOIN oc_filecache AS cache ON cache.fileid = files.fileid
+              WHERE files.is_shown AND cache.storage = folder.storage AND (folder.path = '' OR starts_with(cache.path, folder.path || '/'))) AS photos
+          FROM oc_filecache AS folder LEFT JOIN sandook_choices AS choice ON choice.fileid = folder.fileid AND choice.uid = $1
+          WHERE folder.fileid = ANY($2::bigint[])`,
+          [String(uid), fileIds.map(Number)],
+        );
+        return { folders: rows };
+      },
+      'POST /files': async ({ assetIds }) => {
+        const { rows } = await this.#nextcloud.query('SELECT asset_id AS "assetId", fileid AS "fileId" FROM sandook_files WHERE is_shown AND asset_id = ANY($1::uuid[])', [assetIds.map(String).slice(0, 1000)]);
+        return { files: rows };
+      },
+      'POST /admin': async (question) => this.#administer(question),
       'PUT /choices': async ({ uid, fileId, isShown }) => {
         await this.#nextcloud.query('INSERT INTO sandook_choices VALUES ($1, $2, $3) ON CONFLICT (fileid, uid) DO UPDATE SET is_shown = excluded.is_shown', [Number(fileId), String(uid), isShown === true]);
         this.wake();

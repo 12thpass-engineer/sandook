@@ -27,6 +27,7 @@ if ($Talk) {
 }
 
 New-Item -ItemType Directory -Force $Samples | Out-Null
+node "$PSScriptRoot\..\build\map.mjs" "$PSScriptRoot\..\app\sandook\img\world.json"
 Add-Type -AssemblyName System.Drawing
 $image = [System.Drawing.Bitmap]::new(1600, 1200)
 $canvas = [System.Drawing.Graphics]::FromImage($image)

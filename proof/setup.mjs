@@ -284,14 +284,20 @@ export const startNextcloud = async ({ app, work, folders = [], extraApps = [] }
   }
   const system = path.join(home, 'system');
   const config = path.join(system, 'config');
-  await writeFile(path.join(config, 'sandook.config.php'), `<?php\n$CONFIG = ['sandook' => ['url' => 'http://127.0.0.1:${PORTS.bridge}', 'secret' => '${SECRET}']];\n`);
+  await writeFile(path.join(config, 'sandook.config.php'), `<?php\n$CONFIG = ['sandook' => ['url' => 'http://127.0.0.1:${PORTS.bridge}', 'secret' => '${SECRET}'], 'defaultapp' => 'sandook,files'];\n`);
   const { Php } = await import(pathToFileURL(path.join(app, 'runtime', 'php.mjs')).href);
   const php = new Php({ app, getFolders: () => ({ config, temporary: path.join(system, 'temporary') }) });
   for (const name of ['sandook', ...extraApps]) {
     console.log(`     ${await php.occ('app:enable', name)}`);
   }
-  await php.occ('app:disable', 'firstrunwizard');
-  const { url } = await engine.call('load');
+  for (const name of ['firstrunwizard', 'calendar', 'contacts', 'tasks', 'deck', 'groupfolders', 'photos', 'dashboard']) {
+    await php.occ('app:disable', name);
+  }
+  await php.occ('theming:config', 'name', 'Sandook');
+  await php.occ('theming:config', 'primary_color', '#12473f');
+  await php.occ('theming:config', 'background_color', '#12473f');
+  await php.occ('theming:config', 'background', 'backgroundColor');
+  await php.occ('theming:config', 'logo', forward(path.resolve(import.meta.dirname, '..', 'build', 'logo.svg')));  const { url } = await engine.call('load');
   const me = createClient(url, admin);
   for (const { name, password } of Object.values(people)) {
     await me.ocs('POST', '/cloud/users', { userid: name, password, displayName: name[0].toUpperCase() + name.slice(1) });
@@ -304,6 +310,7 @@ export const startNextcloud = async ({ app, work, folders = [], extraApps = [] }
     home,
     url,
     me,
+    adminPassword: admin.password,
     php,
     occ: (...args) => php.occ(...args),
     connection: { database: { host, port: Number(port), user: read('dbuser'), password: read('dbpassword'), database: read('dbname') }, dataFolder: read('datadirectory') },

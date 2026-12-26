@@ -191,6 +191,18 @@ index c591cc7..0b77a27 100644
      await Promise.all(
        memories.map(({ year, assets }) =>
          this.memoryRepository.create(
+diff --git a/server/src/services/search.service.spec.ts b/server/src/services/search.service.spec.ts
+index e525a6a..9fb16b1 100644
+--- a/server/src/services/search.service.spec.ts
++++ b/server/src/services/search.service.spec.ts
+@@ -19,6 +19,7 @@ describe(SearchService.name, () => {
+ 
+   beforeEach(() => {
+     ({ sut, mocks } = newTestService(SearchService));
++    mocks.folder.getTimelineFolders.mockResolvedValue({ sharedFolderIds: [], hiddenFolderIds: [] });
+     mocks.partner.getAll.mockResolvedValue([]);
+   });
+ 
 diff --git a/server/src/services/search.service.ts b/server/src/services/search.service.ts
 index 36d9483..6be0c4f 100644
 --- a/server/src/services/search.service.ts

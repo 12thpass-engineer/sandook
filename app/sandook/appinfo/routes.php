@@ -8,6 +8,9 @@ return [
 	'routes' => [
 		['name' => 'page#index', 'url' => '/', 'verb' => 'GET'],
 		['name' => 'page#openSession', 'url' => '/session', 'verb' => 'POST'],
-		['name' => 'page#setTimeline', 'url' => '/folders/{fileId}/timeline', 'verb' => 'PUT'],
+		['name' => 'folder#index', 'url' => '/folders', 'verb' => 'GET'],
+		['name' => 'folder#setTimeline', 'url' => '/folders/{fileId}/timeline', 'verb' => 'PUT'],
+		['name' => 'folder#findFiles', 'url' => '/files', 'verb' => 'POST'],
+		['name' => 'admin#ask', 'url' => '/admin', 'verb' => 'POST'],
 	],
 ];

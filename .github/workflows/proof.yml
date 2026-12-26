@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['bridge/**', 'app/**', 'immich/**', 'proof/**', '.github/workflows/proof.yml']
+    paths: ['bridge/**', 'app/**', 'immich/**', 'build/**', 'proof/**', '.github/workflows/proof.yml']
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -89,7 +89,6 @@ jobs:
       - name: Immich's own tests
         id: tests
         if: steps.part.outputs.cache-hit != 'true'
-        continue-on-error: true
         shell: bash
         run: mise run //server:test --run
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
