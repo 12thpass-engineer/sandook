@@ -470,7 +470,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/assemble
+      - name: Start PHP hundreds of times
+        timeout-minutes: 12
+        run: node proof/php.mjs "$env:RUNNER_TEMP\Sandook" "$env:RUNNER_TEMP\work" 150
       - name: Start it many times
+        if: ${{ !cancelled() }}
         timeout-minutes: 25
         run: node proof/starts.mjs "$env:RUNNER_TEMP\Sandook" "$env:RUNNER_TEMP\work" 12
       - name: Show logs

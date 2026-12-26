@@ -88,6 +88,8 @@ export const getIni = ({ app, folders, workerMemoryMb }) => {
     'openssl.cafile': certificates,
     realpath_cache_size: '16M',
     'opcache.enable': 1,
+    // Another app with the same PHP, such as Nextcloud Server, would otherwise share this memory.
+    'opcache.cache_id': 'sandook',
     'opcache.memory_consumption': 192,
     'opcache.interned_strings_buffer': 24,
     'opcache.max_accelerated_files': 30_000,

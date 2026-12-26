@@ -12,6 +12,7 @@ import { Php, formatConfig, formatIni, getIni, toForwardSlashes, writeWhole } fr
 import { RESERVED_BYTES } from './settings.mjs';
 import { Recognition } from './recognition.mjs';
 import { formatWebServer } from './web.mjs';
+import { startPhp } from './workers.mjs';
 
 const execute = promisify(execFile);
 const run = (file, args, options) => execute(file, args, { windowsHide: true, maxBuffer: 64 * 1024 ** 2, ...options });
@@ -45,7 +46,7 @@ const PORTS = 18_000;
 let nextPort = Math.floor(Math.random() * PORTS);
 
 /** Never gives the same one twice in a row, so programs that start at the same time get different ones. */
-const findFreePort = async () => {
+export const findFreePort = async () => {
   for (let attempt = 0; attempt < 500; attempt++) {
     const port = FIRST_PORT + nextPort;
     nextPort = (nextPort + 1) % PORTS;
@@ -225,7 +226,7 @@ export class Services {
     signal.throwIfAborted();
 
     this.#setState('starting', 'Starting the cache');
-    this.#ports = { photos: await findFreePort(), bridge: await findFreePort(), chat: await findFreePort(), recognition: await findFreePort() };
+    this.#ports = { photos: await findFreePort(), bridge: await findFreePort(), recognition: await findFreePort() };
     this.#bridgeSecret = randomBytes(24).toString('hex');
     this.#queue = await this.#startQueue(signal, {
       name: 'cache',
@@ -385,8 +386,9 @@ export class Services {
       : undefined;
     recognition?.catch((error) => console.error(error));
     this.#photoServer = await this.#spawnLogged('photos', file, args, options);
-    this.#workers = await this.#startWorkers('workers', await findFreePort(), plan.workers);
-    this.#chatWorkers = await this.#startWorkers('chat', this.#ports.chat, plan.chatWorkers);
+    // One after the other, see workers.mjs.
+    this.#workers = await this.#startWorkers('workers', plan.workers, signal);
+    this.#chatWorkers = await this.#startWorkers('chat', plan.chatWorkers, signal);
     this.#server = await this.#startServer();
     await Promise.all([
       this.#waitForServer(port, version, signal),
@@ -733,13 +735,17 @@ export class Services {
   }
 
   /** Open chats wait in workers of their own, so they never hold up the rest. */
-  async #startWorkers(name, port, count) {
-    const args = ['-b', `127.0.0.1:${port}`, '-c', this.php.iniFile];
-    const workers = await this.#spawnLogged(name, path.join(this.#app, 'php', 'php-cgi.exe'), args, {
-      cwd: path.join(this.#app, 'nextcloud'),
-      env: { ...this.php.env, PHP_FCGI_CHILDREN: String(count), PHP_FCGI_MAX_REQUESTS: '1000' },
+  #startWorkers(name, count, signal) {
+    return startPhp({
+      signal,
+      findPort: findFreePort,
+      end: (program) => this.#endTree(program),
+      launch: (port) =>
+        this.#spawnLogged(name, path.join(this.#app, 'php', 'php-cgi.exe'), ['-b', `127.0.0.1:${port}`, '-c', this.php.iniFile], {
+          cwd: path.join(this.#app, 'nextcloud'),
+          env: { ...this.php.env, PHP_FCGI_CHILDREN: String(count), PHP_FCGI_MAX_REQUESTS: '1000' },
+        }),
     });
-    return { port, ...workers };
   }
 
   async #startServer() {
@@ -750,7 +756,7 @@ export class Services {
         app: this.#app,
         port: this.#config.port,
         phpPort: this.#workers.port,
-        chatPort: this.#ports.chat,
+        chatPort: this.#chatWorkers.port,
         photoPort: this.#ports.photos,
         logFile: path.join(this.#folders.logs, 'web.log'),
         storageFolder: this.#folders.web,
