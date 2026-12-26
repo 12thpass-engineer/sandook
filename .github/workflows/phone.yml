@@ -1,0 +1,39 @@
+name: Phone app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, phone]
+    paths: ['phone/**', '.github/workflows/phone.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    name: Make the Android folder
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Flutter
+        run: |
+          git clone -q --depth 1 --branch 3.50.4 https://github.com/flutter/flutter "$RUNNER_TEMP/flutter"
+          test "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = fd84ba6db81a704a5cc59ea539c3ecc244c930b3
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Create
+        run: |
+          flutter create -q --platforms=android --org app.sandook --project-name sandook "$RUNNER_TEMP/new"
+          cp phone/pubspec.yaml "$RUNNER_TEMP/new/pubspec.yaml"
+          cd "$RUNNER_TEMP/new" && flutter pub get && rm -rf android/.gradle
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: generated
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/new/android
+            ${{ runner.temp }}/new/pubspec.lock
+            ${{ runner.temp }}/new/.metadata
+            ${{ runner.temp }}/new/analysis_options.yaml
