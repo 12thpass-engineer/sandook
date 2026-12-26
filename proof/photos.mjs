@@ -358,7 +358,7 @@ const openBrowser = async () => {
     const go = async (hash, wait) => {
       await page.goto(`${nextcloud.url}/apps/sandook/#${hash}`);
       await page.waitForSelector(wait, { timeout: 30_000 });
-      await page.waitForFunction(() => !document.querySelector('#sandook .loading') && [...document.querySelectorAll('#sandook .photo img')].every((image) => image.complete), undefined, { timeout: 30_000 });
+      await page.waitForFunction(() => !document.querySelector('#sandook .loading') && [...document.querySelectorAll('#sandook .photo img')].filter((image) => image.getBoundingClientRect().top < innerHeight).every((image) => image.complete), undefined, { timeout: 30_000 });
     };
     return { page, problems, go, picture: async (file) => page.screenshot({ path: path.join(screens, `${file}.png`) }), close: () => context.close() };
   };
@@ -451,7 +451,7 @@ await step('the admin controls the background tasks in a browser', async () => {
     await ready(ashaPhotos, 'while paused.jpg');
     await go('set-thumbnails', '.settings select');
     await picture('thumbnails');
-    await page.locator('.settings label', { hasText: 'Large picture' }).locator('select').selectOption('1080');
+    await page.locator('.settings label', { has: page.locator('strong', { hasText: /^Large picture$/ }) }).locator('select').selectOption('1080');
     await page.waitForSelector('.sandook-message');
     await go('set-nightly', '.settings input[type=time]');
     await page.fill('.settings input[type=time]', '04:30');
