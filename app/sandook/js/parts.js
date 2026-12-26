@@ -41,7 +41,7 @@
     video: 'M3 5h13v14H3zM17 10l5-4v12l-5-4z',
     folder: 'M2 5q0-2 2-2h5l3 3h8q2 0 2 2v10q0 2-2 2H4q-2 0-2-2z',
     tasks: 'M4 6h10v3H4zM4 11h16v3H4zM4 16h7v3H4z',
-    settings: 'M4 5h9v2H4zM17 5h3v2h-3zM14 3h2v6h-2zM4 11h3v2H4zM11 11h9v2h-9zM8 9h2v6H8zM4 17h9v2H4zM17 17h3v2h-3zM14 15h2v6h-2z',
+    settings: 'M3 7h9v2H3zM18 7h3v2h-3zM15 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 15h9v2h-9zM3 15h3v2H3zM9 13a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
     play: 'M7 4l13 8-13 8z',
     check: 'M5 12l5 5 9-10',
   };

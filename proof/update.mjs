@@ -56,6 +56,7 @@ if (moment === 'before') {
   await step('nothing is left under the old names', async () => {
     assert.ok(!existsSync(path.join(app, 'nextcloud')), 'the old program folder is gone');
     assert.ok(existsSync(path.join(app, 'site', 'version.php')));
+    await engine.call('signIn', { name: 'admin', password: 'Correct-Horse-42-Battery' });
     const { nextcloud } = await engine.call('check', {});
     assert.ok(!existsSync(path.join(nextcloud.dataFolder, '..', 'system', 'logs', 'nextcloud.log')), 'the old log has its new name');
     const logo = await fetch(`${url}/index.php/apps/theming/image/logo`);
@@ -84,8 +85,8 @@ if (moment === 'before') {
     assert.ok(messages.some(({ message }) => message === 'Written before the update'));
     const admin = await createClient(url, { name: 'admin', password: 'Correct-Horse-42-Battery' }).openBrowser();
     const { schedules } = await (await admin.ask('POST', '/apps/sandook/admin', { action: 'schedules' })).json();
-    const kept = schedules.find(({ id }) => id === 'details-missing');
-    assert.deepEqual([kept.repeat, kept.at], ['weekly-6', '04:30']);
+    const upkeep = schedules.find(({ id }) => id === 'details-missing');
+    assert.deepEqual([upkeep.repeat, upkeep.at], ['weekly-6', '04:30']);
     // Redoing everything is no longer listed, so the database says whether it was turned off.
     const { nextcloud } = await engine.call('check', {});
     const pool = new (await loadModules(app)).pg.Pool(nextcloud.database);
