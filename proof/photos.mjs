@@ -1,7 +1,6 @@
 // Checks that Nextcloud and Immich can work as one app for photos. Uses made-up people and pictures.
 // Usage: node photos.mjs <Nextcloud app> <Immich app> <work folder> <folder with samples> <folder with playwright-core>
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -338,13 +337,6 @@ await step('a single photo can be shared without its folder', async () => {
   await asha.ocs('DELETE', `/apps/files_sharing/api/v1/shares/${single.id}`);
   await until('Ben to lose it', async () => !(await benPhotos.canSee(id)));
 });
-/** What uses the memory of this PC, for when something runs out of it. */
-const describeMemory = () =>
-  execFileSync('pwsh', ['-NoProfile', '-Command', `$os = Get-CimInstance Win32_OperatingSystem; "free $([int]($os.FreePhysicalMemory / 1KB)) MB, can still be promised $([int]($os.FreeVirtualMemory / 1KB)) MB"; Get-Process | Group-Object Name | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Count = $_.Count; MB = [int](($_.Group | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB) } } | Sort-Object MB -Descending | Select-Object -First 8 | ForEach-Object { "$($_.Name) x$($_.Count): $($_.MB) MB" }`])
-    .toString()
-    .trim()
-    .replaceAll(/\r?\n/g, '; ');
-
 const openBrowser = async () => {
   const { chromium } = createRequire(path.join(tools, 'package.json'))('playwright-core');
   const browser = await chromium.launch({ channel: 'msedge' });
@@ -364,7 +356,6 @@ const openBrowser = async () => {
     await page.click('button[type=submit]');
     await page.waitForURL((url) => !url.pathname.includes('/login'));
     const go = async (hash, wait) => {
-      note(`page ${hash || 'timeline'}: ${describeMemory()}`);
       await page.goto(`${nextcloud.url}/apps/sandook/#${hash}`);
       await page.waitForSelector(wait, { timeout: 30_000 });
       await page.waitForFunction(() => !document.querySelector('#sandook .loading') && [...document.querySelectorAll('#sandook .photo img')].filter((image) => image.getBoundingClientRect().top < innerHeight).every((image) => image.complete), undefined, { timeout: 30_000 });
@@ -402,30 +393,11 @@ await step('the photo pages work in a browser', async () => {
     await page.waitForSelector('.sandook-viewer .about h2');
     await page.waitForFunction(() => document.querySelector('.sandook-viewer .stage img, .sandook-viewer .stage video')?.getBoundingClientRect().height > 100);
     await picture('viewer');
-    const watch = spawn('pwsh', ['-NoProfile', '-Command', `while ($true) { $top = Get-Process | Sort-Object PrivateMemorySize64 -Descending | Select-Object -First 3 | ForEach-Object { "$($_.Name) $($_.Id) $([int]($_.PrivateMemorySize64 / 1MB)) MB" }; "$(Get-Date -Format 'ss.fff') $($top -join ', ')"; Start-Sleep -Milliseconds 150 }`], { stdio: ['ignore', 'pipe', 'inherit'] });
-    const seen = [];
-    watch.stdout.setEncoding('utf8').on('data', (text) => seen.push(...text.trim().split(/\r?\n/)));
-    try {
-      await sleep(1500);
-      for (const [what, action] of [
-        ['next', () => page.click('text="Next"')],
-        ['about', () => page.waitForSelector('.sandook-viewer .about h2')],
-        ['picture', () => picture('viewer-next')],
-        ['wait', () => sleep(1500)],
-        ['escape', () => page.keyboard.press('Escape')],
-        ['closed', async () => assert.equal(await page.$('.sandook-viewer'), null)],
-        ['wait after', () => sleep(2500)],
-      ]) {
-        seen.push(`--- ${what} at ${new Date().toISOString().slice(17, 23)}`);
-        await action();
-      }
-    } finally {
-      watch.kill();
-      note(seen.join('\n     '));
-    }
-
+    await page.click('text="Next"');
+    await page.waitForSelector('.sandook-viewer .about h2');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.sandook-viewer', { state: 'detached', timeout: 5000 });
     await go('map', '.map canvas');
-    note(`the map is open: ${describeMemory()}`);
     await page.waitForSelector('.found .photo');
     await picture('map');
     await go('videos', '.photo .length');
@@ -442,7 +414,7 @@ await step('the photo pages work in a browser', async () => {
     await until('the choice', async () => !(await ashaPhotos.getTimeline()).includes(shared.id));
     await row.locator('input').check();
     await until('the choice', async () => (await ashaPhotos.getTimeline()).includes(shared.id));
-    assert.equal(await page.$('a[href="#tasks"]'), null, 'only admins see the background tasks');
+    assert.equal(await page.locator('a[href="#tasks"]').count(), 0, 'only admins see the background tasks');
     assert.equal((await ashaPhotos.browser.ask('POST', '/apps/sandook/admin', { action: 'read' })).status, 403);
 
     await asha.upload('/delete me.jpg', makePicture('delete me'));
