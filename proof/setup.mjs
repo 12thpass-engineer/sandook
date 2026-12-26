@@ -1,19 +1,13 @@
-// Starts the two apps as they were installed, joins them, and talks to them like people's browsers and phones do.
-import { execFileSync, spawn } from 'node:child_process';
-import { cpSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+// Starts Sandook without its window, and talks to it like people's browsers and phones do.
+import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { Bridge } from '../bridge/bridge.mjs';
 
 const GIB = 1024 ** 3;
-export const PORTS = { bridge: 4711, chat: 4712 };
-export const SECRET = 'only-for-this-test';
-/** What Windows, or a program on it, could start. */
-const PROGRAMS = 'application appref-ms bat chm cmd com cpl dll exe gadget hta htm html inf ins iso jar js jse lnk mjs msc msi msp mst pif ps1 ps1xml ps2 psc1 psm1 py pyw reg scf scr sct shb sys url vb vbe vbs vhd vhdx ws wsc wsf wsh xll'.split(' ');export const admin = { name: 'admin', email: 'admin@example.com', password: 'Correct-Horse-42-Battery' };
+export const admin = { name: 'admin', email: 'admin@example.com', password: 'Correct-Horse-42-Battery' };
 export const people = {
   asha: { name: 'asha', password: 'Another-Staple-77-Pencil' },
   ben: { name: 'ben', password: 'Different-Lamp-31-Window' },
@@ -24,7 +18,7 @@ const forward = (value) => value.replaceAll('\\', '/');
 const startEngine = (app, data) => {
   const child = spawn(path.join(app, 'node', 'node.exe'), [path.join(app, 'runtime', 'engine.mjs'), '--data', data], {
     stdio: ['pipe', 'pipe', 'inherit'],
-    env: { ...process.env, IMMICH_HOST: '127.0.0.1' },
+    env: { ...process.env, SANDOOK_CHECKS: '1' },
   });
   const waiting = new Map();
   let lastId = 0;
@@ -36,7 +30,7 @@ const startEngine = (app, data) => {
         console.log(`     ${path.basename(app)}: ${message.data.phase} ${message.data.detail}`);
       }
     } else if (message.method) {
-      send({ id: message.id, result: message.params?.text ?? null });
+      send({ id: message.id, result: message.params?.text ?? null }); // what the window program answers
     } else {
       waiting.get(message.id)(message);
       waiting.delete(message.id);
@@ -225,226 +219,45 @@ export const openPhotos = async (client) => {
   };
 };
 
-/** The photo addresses and a separate waiting room for open chats, in Nextcloud's web server. */
-const addRoutes = async (app) => {
-  const file = path.join(app, 'runtime', 'web.mjs');
-  const text = await readFile(file, 'utf8');
-  const marker = '\t\tredir /.well-known/carddav /remote.php/dav/ 301';
-  if (text.split(marker).length !== 2) {
-    throw new Error('The web server settings are not as expected.');
-  }
-  const routes = `		handle_path /photos-api/* {
-			route {
-				@allowed expression \\\`
-					(method('GET', 'HEAD') && path('/users/me', '/timeline/*', '/assets/*', '/albums', '/albums/*', '/people', '/people/*', '/map/markers', '/search/*', '/folders', '/server/media-types')) ||
-					(method('POST') && path('/albums', '/search/*', '/people/*/merge')) ||
-					(method('PUT') && path('/assets', '/assets/*', '/albums/*/assets', '/people/*')) ||
-					(method('PATCH') && path_regexp('^/albums/[0-9a-f-]+$')) ||
-					(method('DELETE') && path_regexp('^/albums/[0-9a-f-]+(/assets)?$'))
-				\\\`
-				handle @allowed {
-					rewrite * /api{uri}
-					reverse_proxy 127.0.0.1:2283
-				}
-				respond 404
-			}
-		}
-		@waiting {
-			path_regexp ^/ocs/v2\\\\.php/apps/spreed/api/v\\\\d+/chat/[^/]+$
-			query lookIntoFuture=1
-			not header X-Same-Workers *
-		}
-		handle @waiting {
-			reverse_proxy 127.0.0.1:${PORTS.chat} {
-				transport fastcgi {
-					root \${quote(root)}
-					split .php
-					env front_controller_active true
-					env modHeadersAvailable true
-					dial_timeout 5s
-					read_timeout 90s
-				}
-			}
-		}
-`;
-  await writeFile(file, text.replace(marker, () => routes + marker));
+const HARDWARE = {
+  windows: { name: 'Windows', build: 26_100, is64Bit: true, isArm: false },
+  processor: { name: 'Processor', cores: 4, threads: 4, hasSse42: true },
+  memory: { installedMb: 16_384, usableMb: 16_200 },
+  drives: [{ root: 'D:\\', freeBytes: 50 * GIB, isSolidState: true, isSystem: false, isRemovable: false }],
+  userFolder: 'C:\\Users\\Someone',
+  graphics: [],
 };
 
-/** Renaming on Windows fails while any program has a file open in the folder, which often only takes a moment. */
-const patientRenames = async (app) => {
-  const change = async (file, old, text) => {
-    const content = await readFile(file, 'utf8');
-    if (content.split(old).length !== 2) {
-      throw new Error(`${file} is not as expected.`);
-    }
-    await writeFile(file, content.replace(old, () => text));
-  };
-  await change(
-    path.join(app, 'runtime', 'php', 'windows.php'),
-    'namespace NextcloudServer {',
-    `namespace NextcloudServer {
-	/** Tries for eight seconds, but only on one drive, as moving to another drive needs a copy anyway. */
-	function rename(string $from, string $to): bool {
-		$isSameDrive = strcasecmp(substr($from, 0, 2), substr($to, 0, 2)) === 0;
-		for ($attempt = 0; $attempt < ($isSameDrive ? 40 : 1); $attempt++) {
-			if (@\\rename($from, $to)) {
-				return true;
-			}
-			clearstatcache();
-			if (!file_exists($from)) {
-				return false;
-			}
-			usleep(200_000);
-		}
-		return false;
-	}
-`,
-  );
-  const local = path.join(app, 'corrected', 'Local.php');
-  await change(local, 'if (@rename($absoluteSource, $absoluteTarget)) {', 'if (\\NextcloudServer\\rename($absoluteSource, $absoluteTarget)) {');
-  await change(
-    local,
-    'if (!$this->copy($source, $target)) {',
-    `// A copy of a folder that is in use could stay behind half finished.
-		if ($this->is_dir($source) && strcasecmp(substr($absoluteSource, 0, 2), substr($absoluteTarget, 0, 2)) === 0) {
-			return false;
-		}
-
-		if (!$this->copy($source, $target)) {`,
-  );
-};
-
-export const startNextcloud = async ({ app, work, folders = [], extraApps = [] }) => {
-  await patientRenames(app);
-  await addRoutes(app);
-  cpSync(path.resolve(import.meta.dirname, '..', 'app', 'sandook'), path.join(app, 'nextcloud', 'apps', 'sandook'), { recursive: true });
+/** Goes through the setup as a user would, and adds the made-up people. */
+export const startSandook = async ({ app, work, folders = [] }) => {
   const home = path.join(work, 'Library');
-  const engine = startEngine(app, path.join(work, 'Nextcloud profile'));
-  await engine.call('launch');
+  const engine = startEngine(app, path.join(work, 'Profile'));
+  await engine.call('launch', { hardware: HARDWARE });
   const location = await engine.call('describeLocation', { path: home });
-  await engine.call('completeSetup', { mediaLocation: home, storageLimitBytes: location.suggestedBytes, resources: { cpuPercent: 100, memoryPercent: 50 }, folders, encryption: null });
+  await engine.call('completeSetup', { mediaLocation: home, storageLimitBytes: location.suggestedBytes, resources: { cpuPercent: 100, memoryPercent: 70 }, folders, encryption: null });
   await engine.call('start');
   const { problems } = await engine.call('createAdmin', admin);
   if (problems.length > 0) {
     throw new Error(problems.join('\n'));
   }
-  const system = path.join(home, 'system');
-  const config = path.join(system, 'config');
-  await writeFile(path.join(config, 'sandook.config.php'), `<?php\n$CONFIG = ['sandook' => ['url' => 'http://127.0.0.1:${PORTS.bridge}', 'secret' => '${SECRET}'], 'defaultapp' => 'sandook,files', 'forbidden_filename_extensions' => ['.filepart', '.part', '${PROGRAMS.map((ending) => `.${ending}`).join("', '")}']];\n`);
-  const { Php } = await import(pathToFileURL(path.join(app, 'runtime', 'php.mjs')).href);
-  const php = new Php({ app, getFolders: () => ({ config, temporary: path.join(system, 'temporary') }) });
-  for (const name of ['sandook', ...extraApps]) {
-    console.log(`     ${await php.occ('app:enable', name)}`);
-  }
-  for (const name of ['firstrunwizard', 'calendar', 'contacts', 'tasks', 'deck', 'groupfolders', 'photos', 'dashboard']) {
-    await php.occ('app:disable', name);
-  }
-  await php.occ('theming:config', 'name', 'Sandook');
-  await php.occ('theming:config', 'primary_color', '#12473f');
-  await php.occ('theming:config', 'background_color', '#12473f');
-  await php.occ('theming:config', 'background', 'backgroundColor');
-  // Nextcloud only takes a path that starts with a slash, which Windows reads as a place on the drive of the app.
-  await php.occ('theming:config', 'logo', forward(path.join(app, 'nextcloud', 'apps', 'sandook', 'img', 'logo.svg')).slice(2));  const { url } = await engine.call('load');
+  const { url } = await engine.call('load');
   const me = createClient(url, admin);
   for (const { name, password } of Object.values(people)) {
     await me.ocs('POST', '/cloud/users', { userid: name, password, displayName: name[0].toUpperCase() + name.slice(1) });
   }
-  const settings = await readFile(path.join(config, 'windows.config.php'), 'utf8');
-  const read = (name) => settings.match(new RegExp(`'${name}' => '([^']*)'`))[1];
-  const [host, port] = read('dbhost').split(':');
+  const { Php } = await import(pathToFileURL(path.join(app, 'runtime', 'php.mjs')).href);
+  const system = path.join(home, 'system');
+  const php = new Php({ app, getFolders: () => ({ config: path.join(system, 'config'), temporary: path.join(system, 'temporary') }) });
+  const { nextcloud, immich } = await engine.call('check', {});
   return {
-    engine,
-    home,
-    url,
-    me,
-    adminPassword: admin.password,
-    php,
-    occ: (...args) => php.occ(...args),
-    connection: { database: { host, port: Number(port), user: read('dbuser'), password: read('dbpassword'), database: read('dbname') }, dataFolder: read('datadirectory') },
+    nextcloud: { engine, home, url, me, php, adminPassword: admin.password, occ: (...args) => php.occ(...args), connection: nextcloud },
+    immich: { mediaLocation: path.join(home, 'photos'), connection: immich },
+    bridge: { stop: () => engine.call('check', { action: 'stopBridge' }), start: () => engine.call('check', { action: 'startBridge' }) },
   };
 };
 
-/** The port a program of the app listens on, as the app picks a free one at every start. */
-const findPort = (app, name) =>
-  Number(
-    execFileSync('pwsh', [
-      '-NoProfile',
-      '-Command',
-      `$ids = (Get-Process ${name} | Where-Object { $_.Path -like '${app}\\*' }).Id; (Get-NetTCPConnection -State Listen | Where-Object { $_.OwningProcess -in $ids } | Select-Object -First 1).LocalPort`,
-    ])
-      .toString()
-      .trim(),
-  );
-
-/** The separate Immich app fixes some settings at every start. In Sandook the admin changes them on the website. */
-const freeSettings = async (app) => {
-  for (const [name, lines] of [['machine', /^.*IMMICH_CONFIG_JOB_.*\n/gm], ['schedule', /^.*IMMICH_CONFIG_NIGHTLY_TASKS_START_TIME.*\n/gm], ['graphics', /IMMICH_CONFIG_FFMPEG_ACCEL: 'disabled'/g]]) {
-    const file = path.join(app, 'runtime', `${name}.mjs`);
-    const text = await readFile(file, 'utf8');
-    if (!lines.test(text)) {
-      throw new Error(`${name}.mjs is not as expected.`);
-    }
-    await writeFile(file, text.replaceAll(lines, ''));
-  }
+export const loadModules = async (app) => {
+  const { resolve } = createRequire(path.join(app, 'server', 'package.json'));
+  return { pg: await import(pathToFileURL(resolve('pg')).href).then((loaded) => ({ ...loaded.default, ...loaded })) };
 };
-
-export const startImmich = async ({ app, work }) => {
-  await freeSettings(app);
-  const mediaLocation = path.join(work, 'Immich');
-  const engine = startEngine(app, path.join(work, 'Immich profile'));
-  const hardware = {
-    windows: { name: 'Windows', build: 26_100, is64Bit: true, isArm: false },
-    processor: { name: 'Processor', cores: 4, threads: 4, hasSse42: true },
-    memory: { installedMb: 16_384, usableMb: 16_200 },
-    drives: [{ root: `${path.parse(work).root}`, freeBytes: 50 * GIB, isSolidState: true, isSystem: false, isRemovable: false }],
-    userFolder: 'C:\\Users\\Someone',
-    graphics: [],
-  };
-  await engine.call('launch', { hardware });
-  const location = await engine.call('describeLocation', { path: mediaLocation });
-  await engine.call('completeSetup', { mediaLocation, storageLimitBytes: location.suggestedBytes, resources: { cpuPercent: 100, memoryPercent: 40, graphicsPercent: 80, graphics: null }, folders: [] });
-  await engine.call('start');
-  const account = { name: 'Bridge', email: 'bridge@people.example.com', password: 'Hidden-Account-19-Bridge' };
-  await engine.call('createAdmin', account);
-  const { url } = await engine.call('load');
-  const secrets = JSON.parse(await readFile(path.join(mediaLocation, 'system', 'secrets.json'), 'utf8'));
-  return {
-    engine,
-    url,
-    mediaLocation,
-    connection: {
-      url: url.replace('localhost', '127.0.0.1'),
-      admin: { email: account.email, password: account.password },
-      database: { host: '127.0.0.1', port: findPort(app, 'postgres'), user: 'postgres', password: secrets.databasePassword, database: 'immich' },
-      queue: { host: '127.0.0.1', port: findPort(app, 'valkey-server'), password: secrets.queuePassword },
-    },
-  };
-};
-
-export const loadModules = async (immichApp) => {
-  const { resolve } = createRequire(path.join(immichApp, 'server', 'package.json'));
-  const load = async (name) => {
-    const loaded = await import(pathToFileURL(resolve(name)).href);
-    return { ...loaded.default, ...loaded };
-  };
-  return { pg: await load('pg'), bullmq: await load('bullmq') };
-};
-
-export const createBridge = async ({ modules, nextcloud, immich }) => {
-  const bridge = new Bridge({ modules, nextcloud: nextcloud.connection, immich: immich.connection, secret: SECRET, log: (text) => console.log(`     ${text}`) });
-  await bridge.start(PORTS.bridge);
-  return bridge;
-};
-
-/** Every start and stop of a program costs time, so open chats wait in workers of their own. */
-export const startChatWorkers = async ({ app, nextcloud, count }) => {
-  const child = spawn(path.join(app, 'php', 'php-cgi.exe'), ['-b', `127.0.0.1:${PORTS.chat}`, '-c', nextcloud.php.iniFile], {
-    cwd: path.join(app, 'nextcloud'),
-    env: { ...nextcloud.php.env, PHP_FCGI_CHILDREN: String(count), PHP_FCGI_MAX_REQUESTS: '1000' },
-    stdio: 'ignore',
-  });
-  await sleep(2000);
-  return { id: child.pid, stop: () => execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F']) };
-};
-
 export { forward };

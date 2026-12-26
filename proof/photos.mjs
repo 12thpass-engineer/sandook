@@ -1,15 +1,15 @@
-// Checks that Nextcloud and Immich can work as one app for photos. Uses made-up people and pictures.
-// Usage: node photos.mjs <Nextcloud app> <Immich app> <work folder> <folder with samples> <folder with playwright-core>
+// Uses Sandook for photos and files, with made-up people and pictures.
+// Usage: node photos.mjs <app> <work folder> <folder with samples> <folder with playwright-core>
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { SHARED_ALBUM, getImportPath, getLastDue } from '../bridge/bridge.mjs';
-import { createBridge, createClient, createReport, forward, loadModules, openPhotos, people, startImmich, startNextcloud, until } from './setup.mjs';
+import { createClient, createReport, forward, loadModules, openPhotos, people, startSandook, until } from './setup.mjs';
 
-const [nextcloudApp, immichApp, work, samples, tools] = process.argv.slice(2).map((folder) => path.resolve(folder));
+const [app, work, samples, tools] = process.argv.slice(2).map((folder) => path.resolve(folder));
 const { step, note, finish } = createReport();
 const connected = path.join(work, 'Old photos');
 const plain = await readFile(path.join(samples, 'plain.jpg'));
@@ -35,13 +35,9 @@ const ready = (photos, name) => until(`${name} to be ready`, async () => {
   return found && (await photos.canSee(found.id)) && found;
 });
 
-await step('both apps start, and the bridge joins them', async () => {
-  [nextcloud, immich] = await Promise.all([
-    startNextcloud({ app: nextcloudApp, work, folders: [{ path: connected, readOnly: true }] }),
-    startImmich({ app: immichApp, work }),
-  ]);
-  modules = await loadModules(immichApp);
-  bridge = await createBridge({ modules, nextcloud, immich });
+await step('Sandook starts', async () => {
+  ({ nextcloud, immich, bridge } = await startSandook({ app, work, folders: [{ path: connected, readOnly: true }] }));
+  modules = await loadModules(app);
   [asha, ben, chitra] = ['asha', 'ben', 'chitra'].map((name) => createClient(nextcloud.url, people[name]));
 }, { isEssential: true });
 
@@ -261,7 +257,7 @@ await step('nothing is lost while the bridge is off', async () => {
   await bridge.stop();
   await asha.move('/Sorted ünïcode/other.jpg', '/moved while off.jpg');
   await asha.upload('/new while off.jpg', makePicture('while off'));
-  bridge = await createBridge({ modules, nextcloud, immich });
+  await bridge.start();
   await until('the move', async () => (await ashaPhotos.find('moved while off.jpg'))?.id === beach.id);
   await checkBeach('after the bridge was off');
   await ready(ashaPhotos, 'new while off.jpg');
@@ -703,7 +699,16 @@ await step('the originals are untouched', async () => {
   }
 });
 
-await cp(path.join(immich?.mediaLocation ?? work, 'system', 'logs', 'server.log'), path.join(work, 'immich-server.log')).catch(() => {});
-await bridge?.stop();
-await Promise.all([nextcloud?.engine.quit(), immich?.engine.quit()]);
+await step('everything is still there after a restart', async () => {
+  await nextcloud.me.ocs('PUT', '/cloud/users/asha/enable');
+  const before = beach.id;
+  await nextcloud.engine.call('restart');
+  ashaPhotos = await openPhotos(asha);
+  assert.equal((await ashaPhotos.find('moved while off.jpg'))?.id, before);
+  await checkBeach('after a restart');
+  await asha.upload('/after the restart.jpg', makePicture('after the restart'));
+  await ready(ashaPhotos, 'after the restart.jpg');
+});
+
+await nextcloud?.engine.quit();
 process.exit(finish());

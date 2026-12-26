@@ -1,0 +1,220 @@
+name: Windows app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['bridge/**', 'app/**', 'immich/**', 'build/**', 'proof/**', 'windows/**', '.github/**']
+
+# a newer push replaces the run of an older one
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: pwsh
+
+env:
+  # the finished Immich app, which the photo parts are taken from
+  IMMICH_ARTIFACT: '17848126361'
+  IMMICH_COMMIT: 5b43029af2a0ebbacbb15197eaf5b8b9a955d51c
+
+jobs:
+  code:
+    name: Check the code
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - name: PHP and JavaScript
+        shell: bash
+        run: |
+          find app windows/runtime/php -name '*.php' -print0 | xargs -0 -n1 php -l
+          find app bridge proof windows -name '*.js' -o -name '*.mjs' | while read -r file; do cp "$file" "$RUNNER_TEMP/check.mjs" && node --check "$RUNNER_TEMP/check.mjs" || { echo "$file"; exit 1; }; done
+
+  base:
+    name: Nextcloud, PHP and the other programs
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: part
+        with:
+          path: parts/base.tar
+          key: base-${{ hashFiles('windows/build/base.ps1', 'windows/build/versions.json') }}
+          enableCrossOsArchive: true
+      - name: Collect
+        if: steps.part.outputs.cache-hit != 'true'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          New-Item -ItemType Directory -Force parts, work | Out-Null
+          windows/build/base.ps1 -Out "$PWD/work/base"
+          tar -cf parts/base.tar -C work/base .
+
+  photo-parts:
+    name: Immich's programs
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: part
+        with:
+          path: parts/photos.tar
+          key: photos-${{ env.IMMICH_ARTIFACT }}-1
+      - name: Take them out of the finished Immich app
+        if: steps.part.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $parts = New-Item -ItemType Directory -Force parts
+          # GitHub drops saved copies when space runs out, and the artifact ends one day. An earlier run may still have them.
+          $PSNativeCommandUseErrorActionPreference = $false
+          foreach ($run in gh run list --repo $env:GITHUB_REPOSITORY --workflow app.yml --limit 40 --json databaseId --jq '.[].databaseId') {
+            gh run download $run --repo $env:GITHUB_REPOSITORY --name "photos-$env:IMMICH_ARTIFACT" --dir $parts 2>$null
+            if (Test-Path "$parts\photos.tar") { "reused from run $run"; exit 0 }
+          }
+          $PSNativeCommandUseErrorActionPreference = $true
+          cmd /c "gh api repos/12thpassengineer/immich/actions/artifacts/$env:IMMICH_ARTIFACT/zip > immich.zip"
+          Expand-Archive immich.zip immich
+          $setup = (Get-ChildItem immich -Recurse -Filter *.exe | Select-Object -First 1).FullName
+          $installer = Start-Process $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { throw "the installer ended with $($installer.ExitCode)" }
+          tar -cf "$parts\photos.tar" -C "$env:LOCALAPPDATA\Programs\Immich" server build vips postgres valkey
+      - name: Keep them
+        if: steps.part.outputs.cache-hit != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: photos-${{ env.IMMICH_ARTIFACT }}
+          path: parts/photos.tar
+          retention-days: 90
+
+  server:
+    name: Our copy of Immich's server
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      MISE_ENV: ci
+    container:
+      image: ghcr.io/immich-app/base-server-dev:202612190043@sha256:e71d7c0dd51e25069d7b295b698bd5a91156df4d917250debb42790c6c459d5b
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: 12thpassengineer/immich
+          ref: ${{ env.IMMICH_COMMIT }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: sandook
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: part
+        with:
+          path: parts/server.tar
+          key: server-${{ env.IMMICH_COMMIT }}-${{ hashFiles('sandook/immich/**') }}
+          enableCrossOsArchive: true
+      - uses: immich-app/devtools/actions/use-mise@e92a4508ccceb1df90266909c3d6a11346af1ca3 # use-mise-action-v3.2.5
+        if: steps.part.outputs.cache-hit != 'true'
+        with:
+          github_token: ${{ github.token }}
+      - name: Build
+        if: steps.part.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -e
+          mv sandook "$RUNNER_TEMP/sandook"
+          patch -p1 --fuzz=0 < "$RUNNER_TEMP/sandook/immich/sandook.patch"
+          mise run //server:install
+          mise run //:plugins
+          mise run //native:node:build
+          mise run //server:build
+          mkdir -p parts
+          tar -cf parts/server.tar -C server dist
+          mise run //server:check
+      - name: Immich's own tests
+        if: steps.part.outputs.cache-hit != 'true'
+        shell: bash
+        run: mise run //server:test --run
+
+  window:
+    name: Sandook.exe
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: part
+        with:
+          path: parts/window.tar
+          key: window-${{ hashFiles('windows/host/**', 'windows/checks/limits.ps1', 'windows/build/icon.svg') }}-1
+      - name: Build and check the limits
+        if: steps.part.outputs.cache-hit != 'true'
+        working-directory: windows
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          magick -background none build\icon.svg -define icon:auto-resize=256,64,48,32,24,16 build\sandook.ico
+          dotnet publish host/Sandook.csproj --configuration Release --output work\window
+          checks\limits.ps1
+          Copy-Item build\sandook.ico work\window
+          New-Item -ItemType Directory -Force ..\parts | Out-Null
+          tar -cf ..\parts\window.tar -C work/window .
+
+  photos:
+    name: Photos and files
+    needs: [code, base, photo-parts, server, window]
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/assemble
+      - name: Folder walker
+        run: '& "$env:RUNNER_TEMP\Sandook\node\node.exe" proof/walk.mjs "$env:RUNNER_TEMP\Sandook"'
+      - name: Use Sandook
+        timeout-minutes: 22
+        run: |
+          npm install --prefix "$env:RUNNER_TEMP\tools" --no-audit --no-fund playwright-core@1.57.0
+          node proof/photos.mjs "$env:RUNNER_TEMP\Sandook" "$env:RUNNER_TEMP\work" "$env:RUNNER_TEMP\samples" "$env:RUNNER_TEMP\tools"
+      - name: Show logs
+        if: failure()
+        run: windows\checks\logs.ps1
+      - name: Keep the pictures of the pages
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screens
+          path: ${{ runner.temp }}\work\screens
+          if-no-files-found: ignore
+
+  chat:
+    name: Chat
+    needs: [code, base, photo-parts, server, window]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/assemble
+      - name: Use the chat
+        timeout-minutes: 12
+        run: node proof/chat.mjs "$env:RUNNER_TEMP\Sandook" "$env:RUNNER_TEMP\work"
+      - name: Show logs
+        if: failure()
+        run: windows\checks\logs.ps1

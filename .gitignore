@@ -4,3 +4,5 @@ parts/
 BRIEF.md
 app/sandook/img/world.json
 app/sandook/maplibre/
+windows/build/*.ico
+windows/work/

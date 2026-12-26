@@ -1,35 +1,33 @@
 // Checks Nextcloud's chat (Talk), user status and notes on Windows, and what many open chats do to the rest.
-// Usage: node chat.mjs <Nextcloud app, with Talk in its apps folder> <work folder>
+// Usage: node chat.mjs <app> <work folder>
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { createClient, createReport, people, startChatWorkers, startNextcloud, until } from './setup.mjs';
+import { createClient, createReport, people, startSandook, until } from './setup.mjs';
 
 const [app, work] = process.argv.slice(2).map((folder) => path.resolve(folder));
 const { step, note, finish } = createReport();
 const CHAT = '/apps/spreed/api/v1/chat';
-const CHAT_WORKERS = 24;
+/** Six people with two open chats each. */
+const OPEN_CHATS = 12;
 
 let nextcloud;
 let asha;
 let ben;
 let room;
-let workers;
 
 /** Waits for the next message, as an open chat window does all the time. */
-const listen = (client, token, lastId, { isSameWorkers = false, timeout = 30 } = {}) =>
+const listen = (client, token, lastId, { timeout = 30 } = {}) =>
   client.ocs('GET', `${CHAT}/${token}?lookIntoFuture=1&timeout=${timeout}&lastKnownMessageId=${lastId}&setReadMarker=0`, undefined, {
-    headers: isSameWorkers ? { 'x-same-workers': 'yes' } : {},
     isAnyStatus: true,
   });
 const say = (client, token, message) => client.ocs('POST', `${CHAT}/${token}`, { message });
 
-await step('Nextcloud starts with chat', async () => {
-  nextcloud = await startNextcloud({ app, work, extraApps: ['spreed'] });
+await step('Sandook starts with chat', async () => {
+  ({ nextcloud } = await startSandook({ app, work }));
   asha = createClient(nextcloud.url, people.asha);
   ben = createClient(nextcloud.url, people.ben);
-  workers = await startChatWorkers({ app, nextcloud, count: CHAT_WORKERS });
 }, { isEssential: true });
 
 await step('two people can chat, and messages arrive at once', async () => {
@@ -92,29 +90,20 @@ const measureOthers = async () => {
   }
   return Math.round(times.toSorted((a, b) => a - b)[3]);
 };
-const countWorkers = () => Number(execFileSync('pwsh', ['-NoProfile', '-Command', '@(Get-Process php-cgi).Count']).toString()) - CHAT_WORKERS - 2;
-
 await step('many open chats don\'t slow down the rest', async () => {
   const { id } = await say(asha, room.token, 'Quiet now');
   const normal = await measureOthers();
-  const count = countWorkers();
-  note(`opening a folder takes ${normal} ms with no chats open; ${count} normal workers`);
-
-  const inSame = Array.from({ length: count + 2 }, () => listen(ben, room.token, id, { isSameWorkers: true, timeout: 12 }));
+  const open = Array.from({ length: OPEN_CHATS }, () => listen(ben, room.token, id, { timeout: 12 }));
   await sleep(1500);
-  const blocked = await measureOthers();
-  note(`with ${count + 2} open chats in the normal workers: ${blocked} ms, and the first had to wait for a free worker`);
-  await Promise.all(inSame);
-
-  const apart = Array.from({ length: CHAT_WORKERS }, () => listen(ben, room.token, id, { timeout: 12 }));
-  await sleep(1500);
-  const free = await measureOthers();
-  const memory = execFileSync('pwsh', ['-NoProfile', '-Command', `$all = Get-CimInstance Win32_Process -Filter "ParentProcessId = ${workers.id}"; [int](($all | Measure-Object WorkingSetSize -Sum).Sum / 1MB)`]).toString().trim();
-  note(`with ${CHAT_WORKERS} open chats in workers of their own: ${free} ms; those workers use ${memory} MB together`);
-  await Promise.all(apart);
-  assert.ok(free < normal * 3 + 200, `${normal} ms became ${free} ms`);
+  const busy = await measureOthers();
+  const memory = execFileSync('pwsh', ['-NoProfile', '-Command', `
+    $all = Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like '${app}*' }
+    ($all | Group-Object Name | ForEach-Object { '{0} x{1} {2:n0} MB' -f $_.Name, $_.Count, (($_.Group | Measure-Object WorkingSetSize -Sum).Sum / 1MB) }) -join ', '`]).toString().trim();
+  note(`opening a folder takes ${normal} ms, and ${busy} ms with ${OPEN_CHATS} open chats`);
+  note(`all programs now: ${memory}`);
+  await Promise.all(open);
+  assert.ok(busy < normal * 3 + 200, `${normal} ms became ${busy} ms`);
 });
 
-workers?.stop();
 await nextcloud?.engine.quit();
 process.exit(finish());

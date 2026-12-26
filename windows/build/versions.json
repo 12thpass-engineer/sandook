@@ -1,0 +1,109 @@
+{
+  "sandook": "0.1.0",
+  "nextcloud": "35.0.4",
+  "programs": [
+    {
+      "file": "nextcloud-35.0.4.tar.bz2",
+      "url": "https://github.com/nextcloud-releases/server/releases/download/v35.0.4/nextcloud-35.0.4.tar.bz2",
+      "sha256": "512ba61a58aa033d42c1fe672637c26c3826b78684e18260f1447a55d3d1d5ec",
+      "to": "nextcloud"
+    },
+    {
+      "file": "caddy_2.11.9_windows_amd64.zip",
+      "url": "https://github.com/caddyserver/caddy/releases/download/v2.11.9/caddy_2.11.9_windows_amd64.zip",
+      "sha256": "ad93112d335ee687100c4c9f11bced16ca590377976b7fe7883882b9e797e472",
+      "to": "caddy"
+    },
+    {
+      "file": "jellyfin-ffmpeg_8.1.3-2_portable_win64-clang-gpl.zip",
+      "url": "https://github.com/jellyfin/jellyfin-ffmpeg/releases/download/v8.1.3-2/jellyfin-ffmpeg_8.1.3-2_portable_win64-clang-gpl.zip",
+      "sha256": "b65dd5011a80b5abec08bd559489cf188217238c8e38b5bf553504c974f5694d",
+      "to": "ffmpeg"
+    },
+    {
+      "file": "cppcryptfs.exe",
+      "url": "https://github.com/bailey27/cppcryptfs/releases/download/v1.4.5.2/cppcryptfs.exe",
+      "sha256": "e8721d8ad7f6c1c9c4b07442adf3a309e3e65516e1e9c579e1840817d4974b1f",
+      "to": "vault"
+    },
+    {
+      "file": "cppcryptfsctl.exe",
+      "url": "https://github.com/bailey27/cppcryptfs/releases/download/v1.4.5.2/cppcryptfsctl.exe",
+      "sha256": "587be2317a762ba8bc0f374cff97530d38bafa9db033ad7690a9dc521d2651f5",
+      "to": "vault"
+    },
+    {
+      "file": "Dokan_x64.msi",
+      "url": "https://github.com/dokan-dev/dokany/releases/download/v2.3.1.1000/Dokan_x64.msi",
+      "sha256": "69ff8cb37bfec3a75921c85ffd1c6370b50a9ec4ecef2cf3a009d488dcbf5465",
+      "to": "vault"
+    },
+    {
+      "file": "node.exe",
+      "url": "https://nodejs.org/dist/v26.15.1/win-x64/node.exe",
+      "sha256": "b1ace379282a421fdd144e7b4b6870bec23daba268f8919e3405b307d7c5500e",
+      "to": "node"
+    },
+    {
+      "file": "php.zip",
+      "url": "https://downloads.php.net/~windows/releases/archives/php-8.4.29-nts-Win32-vs17-x64.zip",
+      "sha256": "ed349675f2a8d34dd19867285465ee594e24157c4969c1fe7538366892f0eaa6",
+      "to": "php"
+    },
+    {
+      "file": "redis.zip",
+      "url": "https://downloads.php.net/~windows/pecl/releases/redis/6.4.0/php_redis-6.4.0-8.4-nts-vs17-x64.zip",
+      "sha256": "55b95d60535cd8ebb9fd9ba8920ef463e44c21fa53e09fe1dfc965ea4de16288",
+      "to": "redis"
+    },
+    {
+      "file": "imagick.zip",
+      "url": "https://downloads.php.net/~windows/pecl/releases/imagick/3.8.1/php_imagick-3.8.1-8.4-nts-vs17-x64.zip",
+      "sha256": "98bd9e5d7355aa8fbc348774613c0ee9844447a3ba5f2565a7aa08486aead541",
+      "to": "imagick"
+    }
+  ],
+  "apps": [
+    {
+      "id": "spreed",
+      "file": "spreed.tar.gz",
+      "url": "https://github.com/nextcloud-releases/spreed/releases/download/v25.0.10/spreed-v25.0.10.tar.gz",
+      "sha256": "9152c84c0e0e15a48f451ced213d399ef276136d886e8e80c94411187726546e"
+    },
+    {
+      "id": "notes",
+      "file": "notes.tar.gz",
+      "url": "https://github.com/nextcloud-releases/notes/releases/download/v6.1.2/notes-v6.1.2.tar.gz",
+      "sha256": "f5ecc32c73f2f2ec9fff9e6246aea23a1b426dbd6436d22955d38e849a40ba59"
+    }
+  ],
+  "keptApps": [
+    "appstore",
+    "cloud_federation_api",
+    "dav",
+    "federatedfilesharing",
+    "files",
+    "lookup_server_connector",
+    "oauth2",
+    "profile",
+    "provisioning_api",
+    "settings",
+    "sharing",
+    "theming",
+    "twofactor_backupcodes",
+    "viewer",
+    "workflowengine",
+    "bruteforcesettings",
+    "files_external",
+    "files_pdfviewer",
+    "files_sharing",
+    "files_trashbin",
+    "files_versions",
+    "logreader",
+    "notifications",
+    "password_policy",
+    "text",
+    "twofactor_totp",
+    "user_status"
+  ]
+}

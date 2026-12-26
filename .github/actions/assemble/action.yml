@@ -1,0 +1,38 @@
+name: Assemble Sandook
+description: Puts the finished parts together, and makes the files the checks use
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: 26
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: parts/base.tar
+        key: base-${{ hashFiles('windows/build/base.ps1', 'windows/build/versions.json') }}
+        enableCrossOsArchive: true
+        fail-on-cache-miss: true
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: parts/photos.tar
+        key: photos-${{ env.IMMICH_ARTIFACT }}-1
+        fail-on-cache-miss: true
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: parts/server.tar
+        key: server-${{ env.IMMICH_COMMIT }}-${{ hashFiles('immich/**') }}
+        enableCrossOsArchive: true
+        fail-on-cache-miss: true
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: parts/window.tar
+        key: window-${{ hashFiles('windows/host/**', 'windows/checks/limits.ps1', 'windows/build/icon.svg') }}-1
+        fail-on-cache-miss: true
+    - name: Assemble
+      shell: pwsh
+      run: |
+        windows\build\assemble.ps1 -Parts parts -App "$env:RUNNER_TEMP\Sandook"
+        Remove-Item parts -Recurse
+    - name: Make samples
+      shell: pwsh
+      run: proof\samples.ps1 -App "$env:RUNNER_TEMP\Sandook" -Out "$env:RUNNER_TEMP\samples"
