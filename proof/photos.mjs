@@ -1,7 +1,7 @@
 // Checks that Nextcloud and Immich can work as one app for photos. Uses made-up people and pictures.
 // Usage: node photos.mjs <Nextcloud app> <Immich app> <work folder> <folder with samples> <folder with playwright-core>
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -402,10 +402,27 @@ await step('the photo pages work in a browser', async () => {
     await page.waitForSelector('.sandook-viewer .about h2');
     await page.waitForFunction(() => document.querySelector('.sandook-viewer .stage img, .sandook-viewer .stage video')?.getBoundingClientRect().height > 100);
     await picture('viewer');
-    await page.click('text="Next"');
-    await page.waitForSelector('.sandook-viewer .about h2');
-    await page.keyboard.press('Escape');
-    assert.equal(await page.$('.sandook-viewer'), null);
+    const watch = spawn('pwsh', ['-NoProfile', '-Command', `while ($true) { $top = Get-Process | Sort-Object PrivateMemorySize64 -Descending | Select-Object -First 3 | ForEach-Object { "$($_.Name) $($_.Id) $([int]($_.PrivateMemorySize64 / 1MB)) MB" }; "$(Get-Date -Format 'ss.fff') $($top -join ', ')"; Start-Sleep -Milliseconds 150 }`], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const seen = [];
+    watch.stdout.setEncoding('utf8').on('data', (text) => seen.push(...text.trim().split(/\r?\n/)));
+    try {
+      await sleep(1500);
+      for (const [what, action] of [
+        ['next', () => page.click('text="Next"')],
+        ['about', () => page.waitForSelector('.sandook-viewer .about h2')],
+        ['picture', () => picture('viewer-next')],
+        ['wait', () => sleep(1500)],
+        ['escape', () => page.keyboard.press('Escape')],
+        ['closed', async () => assert.equal(await page.$('.sandook-viewer'), null)],
+        ['wait after', () => sleep(2500)],
+      ]) {
+        seen.push(`--- ${what} at ${new Date().toISOString().slice(17, 23)}`);
+        await action();
+      }
+    } finally {
+      watch.kill();
+      note(seen.join('\n     '));
+    }
 
     await go('map', '.map canvas');
     note(`the map is open: ${describeMemory()}`);
