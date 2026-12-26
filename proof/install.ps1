@@ -26,6 +26,15 @@ if ($Talk) {
   tar -xf $file -C "$app\nextcloud\apps"
 }
 
+$archive = "$env:RUNNER_TEMP\maplibre.tgz"
+curl.exe --fail --silent --show-error --location --retry 5 --output $archive https://registry.npmjs.org/maplibre-gl/-/maplibre-gl-6.9.0.tgz
+$print = [Convert]::ToBase64String([Security.Cryptography.SHA512]::HashData([IO.File]::ReadAllBytes($archive)))
+if ($print -ne 'vFMwMK0Zs+NM/rOMSdtu8bO30DIexhBEVi5KC6f70/XtI+L/K2wC3LsDCAXFZ4s8ik5gAuDugfCNbpllpdJ9bA==') { throw 'The map software is not the expected file' }
+$unpacked = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\maplibre"
+tar -xf $archive -C $unpacked
+$maplibre = New-Item -ItemType Directory -Force "$PSScriptRoot\..\app\sandook\maplibre"
+Copy-Item "$unpacked\package\dist\maplibre-gl.mjs", "$unpacked\package\dist\maplibre-gl-shared.mjs", "$unpacked\package\dist\maplibre-gl-worker.mjs", "$unpacked\package\dist\maplibre-gl.css", "$unpacked\package\LICENSE.txt" $maplibre
+
 New-Item -ItemType Directory -Force $Samples | Out-Null
 node "$PSScriptRoot\..\build\map.mjs" "$PSScriptRoot\..\app\sandook\img\world.json"
 Add-Type -AssemblyName System.Drawing

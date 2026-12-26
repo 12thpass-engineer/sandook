@@ -88,6 +88,43 @@ index ff00169..9fc6fac 100644
    }
  
    @GenerateSql({ params: [DummyValue.UUID] })
+diff --git a/server/src/repositories/job.repository.ts b/server/src/repositories/job.repository.ts
+index a5c69d1..627f1b9 100644
+--- a/server/src/repositories/job.repository.ts
++++ b/server/src/repositories/job.repository.ts
+@@ -189,14 +189,16 @@ export class JobRepository {
+     return total;
+   }
+ 
+-  getJobCounts(name: QueueName): Promise<JobCounts> {
+-    return this.getQueue(name).getJobCounts(
++  async getJobCounts(name: QueueName): Promise<JobCounts> {
++    const { prioritized = 0, ...counts } = await this.getQueue(name).getJobCounts(
+       'active',
+       'completed',
+       'failed',
+       'delayed',
+       'waiting',
+-    ) as unknown as Promise<JobCounts>;
++      'prioritized',
++    );
++    return { ...counts, waiting: (counts.waiting ?? 0) + prioritized } as unknown as JobCounts;
+   }
+ 
+   private getQueueName(name: JobName) {
+@@ -276,6 +278,12 @@ export class JobRepository {
+       case JobName.PersonGenerateThumbnail: {
+         return { priority: 1 };
+       }
++      case JobName.SidecarCheck:
++      case JobName.AssetExtractMetadata:
++      case JobName.AssetGenerateThumbnails:
++      case JobName.AssetEncodeVideo: {
++        return item.data.source || item.data.notify ? null : { priority: 10 };
++      }
+       case JobName.FacialRecognitionQueueAll: {
+         return { deduplication: { id: JobName.FacialRecognitionQueueAll } };
+       }
 diff --git a/server/src/repositories/map.repository.ts b/server/src/repositories/map.repository.ts
 index d797c8c..cc4380a 100644
 --- a/server/src/repositories/map.repository.ts

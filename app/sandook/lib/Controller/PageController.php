@@ -12,6 +12,7 @@ use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
+use OCP\AppFramework\Http\ContentSecurityPolicy;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\IGroupManager;
@@ -19,7 +20,8 @@ use OCP\IRequest;
 use OCP\Util;
 
 class PageController extends Controller {
-	private const SCRIPTS = ['parts', 'grid', 'viewer', 'map', 'pages', 'admin', 'main'];
+	private const SCRIPTS = ['parts', 'grid', 'viewer', 'map', 'streets', 'pages', 'admin', 'main'];
+	private const MAP = 'https://tiles.openfreemap.org';
 
 	public function __construct(
 		IRequest $request,
@@ -37,7 +39,15 @@ class PageController extends Controller {
 			Util::addScript(Application::ID, $script);
 		}
 		Util::addStyle(Application::ID, 'main');
-		return new TemplateResponse(Application::ID, 'main', ['isAdmin' => $this->groups->isAdmin($this->userId)]);
+		$response = new TemplateResponse(Application::ID, 'main', ['isAdmin' => $this->groups->isAdmin($this->userId)]);
+		$rules = new ContentSecurityPolicy();
+		$rules->addAllowedConnectDomain(self::MAP);
+		$rules->addAllowedImageDomain(self::MAP);
+		$rules->addAllowedImageDomain('blob:');
+		$rules->addAllowedWorkerSrcDomain("'self'");
+		$rules->addAllowedWorkerSrcDomain('blob:');
+		$response->setContentSecurityPolicy($rules);
+		return $response;
 	}
 
 	/** Being signed in to Nextcloud is enough to see your photos. */

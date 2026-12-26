@@ -24,6 +24,31 @@ const APPLIES_TO = { everyone: 1, group: 2, user: 3 };
 const QUEUES = ['thumbnailGeneration', 'videoConversion', 'metadataExtraction', 'library', 'smartSearch', 'faceDetection', 'facialRecognition'];
 const SETTINGS = ['ffmpeg', 'image', 'nightlyTasks', 'job'];
 
+/** Bulk work the admin can let run by itself. New uploads never wait for it. */
+const SCHEDULED = {
+  'folders-check': { queue: 'library', isForced: false },
+  'thumbnails-missing': { queue: 'thumbnailGeneration', isForced: false },
+  'videos-missing': { queue: 'videoConversion', isForced: false },
+  'details-missing': { queue: 'metadataExtraction', isForced: false },
+  'thumbnails-all': { queue: 'thumbnailGeneration', isForced: true },
+  'videos-all': { queue: 'videoConversion', isForced: true },
+};
+const FIRST_SCHEDULES = [['folders-check', 'daily', '03:00'], ['thumbnails-missing', 'daily', '03:15'], ['videos-missing', 'daily', '03:30'], ['details-missing', 'weekly-0', '03:45']];
+const LOOK_AT_SCHEDULES_MS = 20_000;
+
+/** The last moment before now when something should have run. `repeat` is off, daily, weekly-0 (Sunday) to weekly-6 or monthly. */
+export const getLastDue = (repeat, at, now = new Date()) => {
+  const [hours, minutes] = at.split(':').map(Number);
+  for (let back = 0; back <= 31; back++) {
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back, hours, minutes);
+    const isRight = repeat === 'daily' || repeat === `weekly-${day.getDay()}` || (repeat === 'monthly' && day.getDate() === 1);
+    if (isRight && day <= now) {
+      return day;
+    }
+  }
+  return undefined;
+};
+
 /** Marks the hidden albums that carry photos shared without their folder. */
 export const SHARED_ALBUM = 'sandook:shared';
 
@@ -45,6 +70,7 @@ const TABLES = `
   CREATE TABLE IF NOT EXISTS sandook_people (uid text PRIMARY KEY, immich_id uuid NOT NULL, password text NOT NULL);
   CREATE TABLE IF NOT EXISTS sandook_libraries (storage bigint PRIMARY KEY, library_id uuid NOT NULL, root text NOT NULL, inside text NOT NULL, uid text);
   CREATE TABLE IF NOT EXISTS sandook_choices (fileid bigint, uid text, is_shown boolean NOT NULL, PRIMARY KEY (fileid, uid));
+  CREATE TABLE IF NOT EXISTS sandook_schedules (id text PRIMARY KEY, repeat text NOT NULL, at text NOT NULL, since timestamptz NOT NULL DEFAULT now());
   CREATE TABLE IF NOT EXISTS sandook_albums (owner_id uuid, user_id uuid, album_id uuid NOT NULL, PRIMARY KEY (owner_id, user_id));
 
   CREATE OR REPLACE FUNCTION sandook_file_changed() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -119,6 +145,7 @@ export class Bridge {
   #holds = 0;
   #held = new Set();
   #holdTimer;
+  #scheduleTimer;
   #running;
   #isWanted = false;
   #log;
@@ -154,12 +181,17 @@ export class Bridge {
     }
     await this.#listen(port);
     this.#timer = setInterval(() => this.wake(), CHECK_EVERY_MS);
-    this.wake();
+    const { rows } = await this.#nextcloud.query('SELECT 1 FROM sandook_schedules LIMIT 1');
+    for (const schedule of rows.length === 0 ? FIRST_SCHEDULES : []) {
+      await this.#nextcloud.query('INSERT INTO sandook_schedules (id, repeat, at) VALUES ($1, $2, $3)', schedule);
+    }
+    this.#scheduleTimer = setInterval(() => void this.#runSchedules().catch((error) => this.#log(`bridge: ${error.message}`)), LOOK_AT_SCHEDULES_MS);    this.wake();
   }
 
   async stop() {
     this.#isStopped = true;
     clearInterval(this.#timer);
+    clearInterval(this.#scheduleTimer);
     this.#holds = 0;
     await this.#release().catch(() => {}); // never leaves Immich waiting
     await this.#running;
@@ -681,8 +713,23 @@ export class Bridge {
     return {};
   }
 
+  /** Starts bulk work that is due. If the PC was off at that time, it runs once, soon after the next start. */
+  async #runSchedules() {
+    const { rows } = await this.#nextcloud.query(`SELECT id, repeat, at, since FROM sandook_schedules WHERE repeat <> 'off'`);
+    for (const { id, repeat, at, since } of rows) {
+      const due = getLastDue(repeat, at);
+      if (SCHEDULED[id] && due && due > since) {
+        await this.#nextcloud.query('UPDATE sandook_schedules SET since = now() WHERE id = $1', [id]);
+        await this.#callAsAdmin('PUT', `/jobs/${SCHEDULED[id].queue}`, { command: 'start', force: SCHEDULED[id].isForced }).catch((error) => {
+          // Immich refuses when the same work is still going on.
+          this.#log(`bridge: ${id} did not start: ${error.message}`);
+        });
+      }
+    }
+  }
+
   /** What the admin may see and change of Immich's background work. Nextcloud has checked that it is the admin. */
-  async #administer({ action, queue, command, isForced, settings }) {
+  async #administer({ action, queue, isForced, settings, schedule }) {
     if (queue !== undefined && !QUEUES.includes(queue)) {
       return undefined;
     }
@@ -694,6 +741,18 @@ export class Bridge {
           settings: Object.fromEntries(SETTINGS.map((name) => [name, config[name]])),
           isSearchByWordsReady: config.machineLearning.enabled,
         };
+      }
+      case 'schedules': {
+        const { rows } = await this.#nextcloud.query('SELECT id, repeat, at FROM sandook_schedules');
+        return { schedules: Object.keys(SCHEDULED).map((id) => rows.find((row) => row.id === id) ?? { id, repeat: 'off', at: '03:00' }) };
+      }
+      case 'schedule': {
+        const { id, repeat, at } = schedule ?? {};
+        if (!Object.hasOwn(SCHEDULED, id) || !/^(off|daily|weekly-[0-6]|monthly)$/.test(repeat) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(at)) {
+          return undefined;
+        }
+        await this.#nextcloud.query('INSERT INTO sandook_schedules (id, repeat, at) VALUES ($1, $2, $3) ON CONFLICT (id) DO UPDATE SET repeat = excluded.repeat, at = excluded.at, since = now()', [id, repeat, at]);
+        return {};
       }
       case 'pause':
       case 'resume': {

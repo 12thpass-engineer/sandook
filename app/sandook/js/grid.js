@@ -377,6 +377,7 @@
 
   Object.assign(window.Sandook, {
     Grid,
+    getDay,
     fromTimeline,
     fromList,
     formatDay,

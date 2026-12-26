@@ -136,16 +136,17 @@
       fields: [
         { path: ['nightlyTasks', 'startTime'], name: 'Start at', about: 'Choose a time when the PC is on', type: 'time' },
         { path: ['nightlyTasks', 'missingThumbnails'], name: 'Make missing thumbnails', about: 'Tries photos again that have none' },
-        { path: ['nightlyTasks', 'generateMemories'], name: 'Make memories', about: 'Photos from this day in earlier years' },
         { path: ['nightlyTasks', 'clusterNewFaces'], name: 'Group new faces', about: 'Adds new faces to the right person' },
         { path: ['nightlyTasks', 'databaseCleanup'], name: 'Clean up the database', about: 'Removes old entries that are no longer used' },
       ],
     },
   };
 
-  const settings = async (page, name) => {
+  const settings = async (page, name, { hasHead = true } = {}) => {
     const { title, about, fields } = FIELDS[name];
-    page.append(makeHead(title, about).element);
+    if (hasHead) {
+      page.append(makeHead(title, about).element);
+    }
     const { settings: now } = await askAdmin({ action: 'read' });
     const save = async (path, value) => {
       const body = path.toReversed().reduce((inner, key) => ({ [key]: inner }), value);
@@ -176,5 +177,73 @@
     );
   };
 
-  Object.assign(window.Sandook.pages, { tasks, 'set-videos': (page) => settings(page, 'videos'), 'set-thumbnails': (page) => settings(page, 'thumbnails'), 'set-nightly': (page) => settings(page, 'nightly') });
+  const BULK = {
+    'folders-check': ['Check folders for changes', 'Finds photos that were added, moved or deleted with File Explorer'],
+    'thumbnails-missing': ['Make missing thumbnails', 'Tries photos again that have none'],
+    'videos-missing': ['Convert videos that are left', 'Tries videos again that can’t be played yet'],
+    'details-missing': ['Read missing dates and places', 'Tries photos again that have none'],
+    'thumbnails-all': ['Make all thumbnails again', 'Only needed after changing their size. Can take hours.'],
+    'videos-all': ['Convert all videos again', 'Only needed after changing their settings. Can take very long.'],
+  };
+  const REPEATS = [['Off', 'off'], ['Every day', 'daily'], ...['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((day, index) => [`Every ${day}`, `weekly-${index}`]), ['Every first of the month', 'monthly']];
+
+  const schedules = async (page) => {
+    page.append(makeHead('Schedules', 'When this PC does bulk work by itself. New uploads are always prepared right away and go first. If the PC was off, the work starts soon after the next start.').element);
+    const { schedules: list } = await askAdmin({ action: 'schedules' });
+    page.append(
+      h(
+        'div',
+        { class: 'settings schedules' },
+        list.map(({ id, repeat, at }) => {
+          const [name, about] = BULK[id];
+          const day = h('select', { 'aria-label': `When: ${name}` }, REPEATS.map(([text, value]) => h('option', { value, selected: value === repeat }, text)));
+          const time = h('input', { type: 'time', value: at, required: true, 'aria-label': `Time: ${name}`, hidden: repeat === 'off' });
+          const save = () =>
+            time.value &&
+            attempt(async () => {
+              await askAdmin({ action: 'schedule', schedule: { id, repeat: day.value, at: time.value } });
+              time.hidden = day.value === 'off';
+              say('Saved.');
+            }, 'The schedule could not be saved.');
+          day.addEventListener('change', save);
+          time.addEventListener('change', save);
+          return h('div', { class: 'line', 'data-id': id }, h('span', {}, h('strong', {}, name), h('small', {}, about)), h('span', { class: 'when' }, day, time));
+        }),
+      ),
+      h('h2', {}, 'Small nightly work'),
+    );
+    await settings(page, 'nightly', { hasHead: false });
+  };
+
+  const TYPES = [
+    ['photos', 'Photos', 'JPG, PNG, HEIC from iPhones, RAW from cameras and more'],
+    ['videos', 'Videos', 'MP4, MOV, MKV and more'],
+    ['music', 'Music and recordings', 'MP3, M4A, WAV and more'],
+    ['documents', 'Documents', 'PDF, text, Word, Excel, PowerPoint and similar'],
+    ['archives', 'Packed files', 'ZIP, RAR and 7Z. These can have programs inside, so they are off at first.'],
+  ];
+  const types = async (page) => {
+    page.append(makeHead('File types', 'What people can upload, open and share. Programs such as EXE and BAT files are never allowed. Files that are already there are not deleted.').element);
+    const { groups } = await ask(own('/file-types'));
+    page.append(
+      h(
+        'div',
+        { class: 'settings' },
+        TYPES.map(([id, name, about]) => {
+          const tick = h('input', { type: 'checkbox', checked: groups[id] });
+          tick.addEventListener('change', async () => {
+            const isSaved = await attempt(() => ask(own(`/file-types/${id}`), { method: 'PUT', body: { isOn: tick.checked } }).then(() => true), 'The choice could not be saved.');
+            if (isSaved) {
+              say('Saved.');
+            } else {
+              tick.checked = !tick.checked;
+            }
+          });
+          return h('label', {}, h('span', {}, h('strong', {}, name), h('small', {}, about)), tick);
+        }),
+      ),
+    );
+  };
+
+  Object.assign(window.Sandook.pages, { schedules, types, tasks, 'set-videos': (page) => settings(page, 'videos'), 'set-thumbnails': (page) => settings(page, 'thumbnails') });
 })();

@@ -12,7 +12,8 @@ import { Bridge } from '../bridge/bridge.mjs';
 const GIB = 1024 ** 3;
 export const PORTS = { bridge: 4711, chat: 4712 };
 export const SECRET = 'only-for-this-test';
-export const admin = { name: 'admin', email: 'admin@example.com', password: 'Correct-Horse-42-Battery' };
+/** What Windows, or a program on it, could start. */
+const PROGRAMS = 'application appref-ms bat chm cmd com cpl dll exe gadget hta htm html inf ins iso jar js jse lnk mjs msc msi msp mst pif ps1 ps1xml ps2 psc1 psm1 py pyw reg scf scr sct shb sys url vb vbe vbs vhd vhdx ws wsc wsf wsh xll'.split(' ');export const admin = { name: 'admin', email: 'admin@example.com', password: 'Correct-Horse-42-Battery' };
 export const people = {
   asha: { name: 'asha', password: 'Another-Staple-77-Pencil' },
   ben: { name: 'ben', password: 'Different-Lamp-31-Window' },
@@ -235,9 +236,9 @@ const addRoutes = async (app) => {
   const routes = `		handle_path /photos-api/* {
 			route {
 				@allowed expression \\\`
-					(method('GET', 'HEAD') && path('/users/me', '/timeline/*', '/assets/*', '/albums', '/albums/*', '/people', '/people/*', '/map/markers', '/memories', '/memories/*', '/search/*', '/folders', '/server/media-types')) ||
+					(method('GET', 'HEAD') && path('/users/me', '/timeline/*', '/assets/*', '/albums', '/albums/*', '/people', '/people/*', '/map/markers', '/search/*', '/folders', '/server/media-types')) ||
 					(method('POST') && path('/albums', '/search/*', '/people/*/merge')) ||
-					(method('PUT') && path('/assets', '/assets/*', '/albums/*/assets', '/people/*', '/memories/*')) ||
+					(method('PUT') && path('/assets', '/assets/*', '/albums/*/assets', '/people/*')) ||
 					(method('PATCH') && path_regexp('^/albums/[0-9a-f-]+$')) ||
 					(method('DELETE') && path_regexp('^/albums/[0-9a-f-]+(/assets)?$'))
 				\\\`
@@ -329,7 +330,7 @@ export const startNextcloud = async ({ app, work, folders = [], extraApps = [] }
   }
   const system = path.join(home, 'system');
   const config = path.join(system, 'config');
-  await writeFile(path.join(config, 'sandook.config.php'), `<?php\n$CONFIG = ['sandook' => ['url' => 'http://127.0.0.1:${PORTS.bridge}', 'secret' => '${SECRET}'], 'defaultapp' => 'sandook,files'];\n`);
+  await writeFile(path.join(config, 'sandook.config.php'), `<?php\n$CONFIG = ['sandook' => ['url' => 'http://127.0.0.1:${PORTS.bridge}', 'secret' => '${SECRET}'], 'defaultapp' => 'sandook,files', 'forbidden_filename_extensions' => ['.filepart', '.part', '${PROGRAMS.map((ending) => `.${ending}`).join("', '")}']];\n`);
   const { Php } = await import(pathToFileURL(path.join(app, 'runtime', 'php.mjs')).href);
   const php = new Php({ app, getFolders: () => ({ config, temporary: path.join(system, 'temporary') }) });
   for (const name of ['sandook', ...extraApps]) {

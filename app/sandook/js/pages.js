@@ -3,7 +3,7 @@
 (() => {
   'use strict';
 
-  const { h, own, photos, ask, askPhotos, count, attempt, confirm, askText, Grid, fromTimeline, fromList, countPhotos } = window.Sandook;
+  const { h, own, photos, ask, askPhotos, count, attempt, confirm, askText, Grid, getDay, fromTimeline, fromList, countPhotos } = window.Sandook;
   const SHARED_ALBUM = 'sandook:shared';
 
   const openPhoto = (photo, grid) => attempt(() => window.Sandook.openViewer(photo, grid), 'The photo could not be opened.');
@@ -22,52 +22,44 @@
     return () => grid.close();
   };
 
-  const showMemories = async (page) => {
-    const now = new Date();
-    const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
-    const memories = (await askPhotos(`/memories?for=${today}`)).filter(({ type, assets }) => type === 'on_this_day' && assets.length > 0);
-    if (memories.length === 0) {
-      return;
-    }
-    const lane = h('section', { class: 'memories', 'aria-label': 'Memories' });
-    for (const { data, assets } of memories) {
-      const years = now.getFullYear() - data.year;
-      lane.append(
-        h(
-          'button',
-          {
-            type: 'button',
-            onclick: () =>
-              attempt(async () => {
-                const list = await makeList(assets);
-                await window.Sandook.openViewer(list.photos[0], list);
-              }, 'The memory could not be opened.'),
-          },
-          h('img', { src: `${photos}/assets/${assets[0].id}/thumbnail?size=preview`, alt: '' }),
-          h('span', {}, years === 1 ? '1 year ago' : `${years} years ago`),
-        ),
-      );
-    }
-    page.prepend(lane);
-  };
-
   /** The viewer only needs to know what comes before and after, so a memory can be a plain list. */
-  const makeList = async (assets) => {
-    const source = fromList(assets);
-    const list = (await Promise.all((await source.months()).map(({ name }) => source.load(name)))).flat();
-    return {
-      photos: list,
-      getNext: async (id, step) => list[list.findIndex((photo) => photo.id === id) + step],
-      update: (id, changes) => Object.assign(list.find((photo) => photo.id === id) ?? {}, changes),
-      remove: (ids) => list.splice(0, list.length, ...list.filter(({ id }) => !ids.includes(id))),
-    };
-  };
+  const makeList = (list) => ({
+    getNext: async (id, step) => list[list.findIndex((photo) => photo.id === id) + step],
+    update: (id, changes) => Object.assign(list.find((photo) => photo.id === id) ?? {}, changes),
+    remove: (ids) => list.splice(0, list.length, ...list.filter(({ id }) => !ids.includes(id))),
+  });
 
+  /** What was taken on this day in earlier years. It is read from the timeline, so it holds exactly what is shown there. */
+  const showMemories = async (page, source) => {
+    const now = new Date();
+    const [year, month, day] = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0'));
+    const months = (await source.months()).filter(({ name }) => name.slice(5, 7) === month && name.slice(0, 4) < year);
+    const lane = h('section', { class: 'memories', 'aria-label': 'Memories' });
+    for (const { name } of months) {
+      const list = (await source.load(name)).filter((photo) => getDay(photo).slice(8, 10) === day);
+      if (list.length > 0) {
+        const years = Number(year) - Number(name.slice(0, 4));
+        const cover = list.find(({ isFavorite }) => isFavorite) ?? list.find(({ isVideo }) => !isVideo) ?? list[0];
+        lane.append(
+          h(
+            'button',
+            { type: 'button', onclick: () => attempt(() => window.Sandook.openViewer(list[0], makeList(list)), 'The memory could not be opened.') },
+            h('img', { src: `${photos}/assets/${cover.id}/thumbnail?size=preview`, alt: '' }),
+            h('span', {}, years === 1 ? '1 year ago' : `${years} years ago`),
+          ),
+        );
+      }
+    }
+    if (lane.children.length > 0) {
+      page.prepend(lane);
+    }
+  };
   const timeline = async (page) => {
-    const close = await showPhotos(page, fromTimeline({ withPartners: true, visibility: 'timeline' }), {
+    const source = fromTimeline({ withPartners: true, visibility: 'timeline' });
+    const close = await showPhotos(page, source, {
       empty: 'No photos yet. Put photos in any folder under Files, or turn on auto upload in the Nextcloud app on your phone. They show up here by themselves.',
     });
-    void showMemories(page).catch((error) => console.error(error));
+    void showMemories(page, source).catch((error) => console.error(error));
     return close;
   };
 

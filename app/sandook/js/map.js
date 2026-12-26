@@ -191,7 +191,7 @@
       const ys = some.map(({ y }) => y);
       const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
       // Never so close that only plain land is left around the photos.
-      const scale = Math.min(box.clientWidth / Math.max(8, right - left), box.clientHeight / Math.max(8, bottom - top)) * 0.7;
+      const scale = Math.min(box.clientWidth / Math.max(40, right - left), box.clientHeight / Math.max(40, bottom - top)) * 0.7;
       move({ scale, x: (left + right) / 2, y: (top + bottom) / 2 });
     };
 

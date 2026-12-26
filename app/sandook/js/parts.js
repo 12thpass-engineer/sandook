@@ -44,6 +44,7 @@
     film: 'M3 4h18v16H3zM5 6v2h2V6zM5 11v2h2v-2zM5 16v2h2v-2zM17 6v2h2V6zM17 11v2h2v-2zM17 16v2h2v-2zM9 6v12h6V6z',
     picture: 'M3 4h18v16H3zM5 18h14l-5-7-3 4-2-2z',
     moon: 'M20 14A8 8 0 1 1 10 4a7 7 0 0 0 10 10z',
+    file: 'M5 2h9l5 5v15H5zM13 3v5h5zM8 12v2h8v-2zM8 16v2h8v-2z',
     play: 'M7 4l13 8-13 8z',
     check: 'M5 12l5 5 9-10',
   };

@@ -613,6 +613,31 @@ body[data-theme-dark] #sandook {
 	border-radius: 10px;
 }
 
+#sandook .settings .line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px 24px;
+	min-height: 60px;
+	padding: 6px 8px;
+	border-bottom: 1px solid var(--color-border);
+}
+
+#sandook .settings .line > span:first-child {
+	flex: 1 1 300px;
+}
+
+#sandook .settings .when {
+	display: grid;
+	grid-template-columns: 210px 120px;
+	gap: 8px;
+}
+
+#sandook .settings .when > * {
+	width: 100%;
+}
+
 /* tasks */
 #sandook .job {
 	display: flex;
@@ -736,7 +761,17 @@ body[data-theme-dark] #sandook {
 	overflow: hidden;
 }
 
-#sandook .map canvas {
+#sandook .streets {
+	position: absolute;
+	inset: 0;
+}
+
+#sandook .streets .maplibregl-ctrl-group button {
+	width: 44px;
+	height: 44px;
+}
+
+#sandook .map > canvas {
 	position: absolute;
 	inset: 0;
 	width: 100%;
@@ -745,7 +780,7 @@ body[data-theme-dark] #sandook {
 	touch-action: none;
 }
 
-#sandook .map canvas:focus-visible {
+#sandook .map > canvas:focus-visible {
 	outline-offset: -4px;
 }
 

@@ -22,7 +22,8 @@
     ['tasks', 'Background tasks', 'tasks'],
     ['set-videos', 'Videos', 'film'],
     ['set-thumbnails', 'Thumbnails', 'picture'],
-    ['set-nightly', 'Nightly tasks', 'moon'],
+    ['schedules', 'Schedules', 'moon'],
+    ['types', 'File types', 'file'],
   ];
   const PARENTS = { person: 'people', album: 'albums' };
 

@@ -6,7 +6,7 @@ import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { SHARED_ALBUM, getImportPath } from '../bridge/bridge.mjs';
+import { SHARED_ALBUM, getImportPath, getLastDue } from '../bridge/bridge.mjs';
 import { createBridge, createClient, createReport, forward, loadModules, openPhotos, people, startImmich, startNextcloud, until } from './setup.mjs';
 
 const [nextcloudApp, immichApp, work, samples, tools] = process.argv.slice(2).map((folder) => path.resolve(folder));
@@ -405,6 +405,111 @@ const openBrowser = async () => {
   return { signIn, close: () => browser.close() };
 };
 
+await step('only photos, videos, documents and music can be uploaded and shared', async () => {
+  for (const name of ['notes.txt', 'paper.pdf', 'song.mp3', 'table.xlsx', 'no ending']) {
+    await asha.upload(`/${name}`, 'content');
+  }
+  for (const name of ['virus.exe', 'run.BAT', 'script.ps1', 'photo.jpg.exe', 'page.html', 'link.lnk', 'packed.zip', 'something.xyz']) {
+    const { status } = await asha.dav('PUT', `/${name}`, { body: 'content', isAnyStatus: true });
+    assert.ok(status >= 400 && status < 500, `uploading ${name}: ${status}`);
+    const renamed = await asha.dav('MOVE', '/notes.txt', { headers: { destination: `${nextcloud.url}/remote.php/dav/files/asha/${encodeURIComponent(name)}` }, isAnyStatus: true });
+    assert.ok(renamed.status >= 400 && renamed.status < 500, `renaming to ${name}: ${renamed.status}`);
+  }
+  const target = `${nextcloud.url}/remote.php/dav/files/asha/in-pieces.exe`;
+  await asha.request('MKCOL', '/remote.php/dav/uploads/asha/check', { headers: { destination: target }, isAnyStatus: true });
+  await asha.request('PUT', '/remote.php/dav/uploads/asha/check/00001', { body: 'content', headers: { destination: target, 'oc-total-length': '7' }, isAnyStatus: true });
+  const joined = await asha.request('MOVE', '/remote.php/dav/uploads/asha/check/.file', { headers: { destination: target, 'oc-total-length': '7' }, isAnyStatus: true });
+  assert.ok(joined.status >= 400 && joined.status < 500, `uploading in pieces: ${joined.status}`);
+  const files = await asha.list('/');
+  assert.deepEqual(files.filter((name) => /\.(exe|bat|ps1|html|lnk|zip|xyz)$/i.test(name)), []);
+  assert.ok(files.includes('notes.txt') && files.includes('no ending'));
+
+  await writeFile(path.join(connected, 'old program.exe'), 'MZ');
+  await until('the program to be seen', async () => (await nextcloud.me.list('/Old photos')).includes('old program.exe'));
+  assert.notEqual((await nextcloud.me.dav('GET', '/Old photos/old program.exe', { isAnyStatus: true })).status, 200, 'a program in a connected folder can\'t be opened');
+  await assert.rejects(share(nextcloud.me, '/Old photos/old program.exe', { shareWith: 'asha' }), /40[0-9]/);
+
+  const link = await asha.ocs('POST', '/apps/files_sharing/api/v1/shares', { path: '/Goa 2026', shareType: 3 });
+  assert.equal((await fetch(link.url)).status, 200, 'people can share links with anyone');
+  await nextcloud.me.ocs('POST', '/apps/files_sharing/api/v1/shares', { path: '/Old photos', shareType: 3 });
+
+  const boss = await nextcloud.me.openBrowser();
+  const setPacked = async (isOn) => assert.equal((await boss.ask('PUT', '/apps/sandook/file-types/archives', { isOn })).status, 200);
+  await setPacked(true);
+  await asha.upload('/packed.zip', 'content');
+  await setPacked(false);
+  assert.notEqual((await asha.dav('GET', '/packed.zip', { isAnyStatus: true })).status, 200);
+  assert.equal((await ashaPhotos.browser.ask('PUT', '/apps/sandook/file-types/archives', { isOn: true })).status, 403, 'only the admin decides');
+});
+
+await step('there is room for one admin and five others', async () => {
+  const add = (userid) => nextcloud.me.ocs('POST', '/cloud/users', { userid, password: 'Purple-Window-63-Basket' });
+  await add('dev');
+  await add('esha');
+  await assert.rejects(add('farid'), /one admin and five other people/);
+  await assert.rejects(nextcloud.occ('group:adduser', 'admin', 'asha'), /one admin/);
+  await nextcloud.me.ocs('DELETE', '/cloud/users/esha');
+  await add('farid');
+});
+
+await step('new photos don\'t wait for bulk work', async () => {
+  const boss = await nextcloud.me.openBrowser();
+  const askAdmin = async (body) => {
+    const answer = await boss.ask('POST', '/apps/sandook/admin', body);
+    assert.equal(answer.status, 200, JSON.stringify(body));
+    return answer.json();
+  };
+  const getWaiting = async () => (await askAdmin({ action: 'read' })).queues.find(({ name }) => name === 'thumbnailGeneration').statistics;
+  await askAdmin({ action: 'start', queue: 'thumbnailGeneration', isForced: true });
+  await until('the bulk work', async () => (await getWaiting()).waiting > 150);
+  await asha.upload('/urgent.jpg', makePicture('urgent'));
+  const { ms } = await ready(ashaPhotos, 'urgent.jpg');
+  const { waiting } = await getWaiting();
+  note(`a new photo was ready after ${(ms / 1000).toFixed(1)} s, with ${waiting} others still waiting`);
+  assert.ok(waiting > 50, `${waiting} waiting`);
+  assert.ok(ms < 10_000, `${ms} ms`);
+  await until('the bulk work to finish', async () => (await getWaiting()).waiting === 0, 180);
+
+  const at = (day, time) => new Date(`2026-12-${day}T${time}:00`);
+  assert.deepEqual(getLastDue('daily', '03:00', at(26, '04:00')), at(26, '03:00'));
+  assert.deepEqual(getLastDue('daily', '03:00', at(26, '02:00')), at(25, '03:00'));
+  assert.deepEqual(getLastDue('weekly-6', '03:00', at(26, '04:00')), at(26, '03:00'));
+  assert.deepEqual(getLastDue('weekly-0', '03:00', at(26, '04:00')), at(20, '03:00'));
+  assert.deepEqual(getLastDue('monthly', '03:00', at(26, '04:00')), at('01', '03:00'));
+  assert.equal(getLastDue('off', '03:00', at(26, '04:00')), undefined);
+
+  const soon = new Date(Date.now() + 60_000);
+  await askAdmin({ action: 'schedule', schedule: { id: 'thumbnails-all', repeat: 'daily', at: `${String(soon.getHours()).padStart(2, '0')}:${String(soon.getMinutes()).padStart(2, '0')}` } });
+  await until('the scheduled work to start by itself', async () => (await getWaiting()).waiting > 50, 100);
+  await askAdmin({ action: 'schedule', schedule: { id: 'thumbnails-all', repeat: 'off', at: '03:00' } });
+  await until('it to finish', async () => (await getWaiting()).waiting === 0, 180);
+});
+
+await step('memories hold what is in the timeline, also from shared folders', async () => {
+  const lastYear = new Date();
+  lastYear.setFullYear(lastYear.getFullYear() - 1);
+  await asha.dav('PUT', '/Goa 2026/a year ago.jpg', { body: makePicture('a year ago'), headers: { 'x-oc-mtime': String(Math.floor(lastYear.valueOf() / 1000)) } });
+  const { result: memory } = await ready(ashaPhotos, 'a year ago.jpg');
+  await until('Ben to see it', () => benPhotos.canSee(memory.id));
+  const browser = await openBrowser();
+  try {
+    const { page, go, picture } = await browser.signIn(people.ben);
+    await go('', '.photo');
+    await page.waitForSelector('.memories button');
+    assert.match(await page.textContent('.memories button'), /1 year ago/);
+    await sleep(1000);
+    await picture('memories');
+    await benPhotos.setTimeline(folderId, false);
+    await go('albums', '.head');
+    await go('', '.photo');
+    await sleep(2000);
+    assert.equal(await page.locator('.memories button').count(), 0, 'not in his timeline, so not in his memories');
+    await benPhotos.setTimeline(folderId, true);
+  } finally {
+    await browser.close();
+  }
+});
+
 await step('the photo pages work in a browser', async () => {
   const browser = await openBrowser();
   try {
@@ -449,7 +554,10 @@ await step('the photo pages work in a browser', async () => {
     assert.equal(await page.locator('.sandook-viewer').count(), 1, 'Escape only closes the question');
     await page.keyboard.press('Escape');
     await page.waitForSelector('.sandook-viewer', { state: 'detached', timeout: 5000 });
-    await go('map', '.map canvas');
+    await go('map', '.streets canvas, .map > canvas');
+    note((await page.locator('.streets').count()) > 0 ? 'the street map is shown' : 'the simple map is shown');
+    assert.equal(await page.locator('.streets').count(), 1, 'the street map should be shown');
+    await sleep(4000);
     await page.waitForSelector('.found .photo');
     await picture('map');
     await go('videos', '.photo .length');
@@ -508,14 +616,21 @@ await step('the admin controls the background tasks in a browser', async () => {
     await picture('thumbnails');
     await page.locator('.settings label', { has: page.locator('strong', { hasText: /^Large picture$/ }) }).locator('select').selectOption('1080');
     await page.waitForSelector('.sandook-message');
-    await go('set-nightly', '.settings input[type=time]');
-    await page.fill('.settings input[type=time]', '04:30');
-    await page.dispatchEvent('.settings input[type=time]', 'change');
+    await go('schedules', '.schedules .line');
+    await picture('schedules');
+    const line = page.locator('.line[data-id="videos-all"]');
+    assert.equal(await line.locator('input').isVisible(), false, 'redoing everything is off at first');
+    await line.locator('select').selectOption('weekly-6');
+    await line.locator('input').fill('04:30');
+    await line.locator('input').dispatchEvent('change');
     await page.waitForSelector('.sandook-message');
+    await go('types', '.settings input');
+    await picture('file-types');
+    assert.equal(await page.locator('.settings input').count(), 5);
     await go('set-videos', '.settings select');
     await picture('videos');
-    await go('set-nightly', '.settings input[type=time]');
-    assert.equal(await page.inputValue('.settings input[type=time]'), '04:30', 'it was saved');
+    await go('schedules', '.schedules .line');
+    assert.deepEqual([await page.inputValue('.line[data-id="videos-all"] select'), await page.inputValue('.line[data-id="videos-all"] input')], ['weekly-6', '04:30'], 'it was saved');
     assert.deepEqual(problems, []);
   } finally {
     await browser.close();

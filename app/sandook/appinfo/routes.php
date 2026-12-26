@@ -12,5 +12,7 @@ return [
 		['name' => 'folder#setTimeline', 'url' => '/folders/{fileId}/timeline', 'verb' => 'PUT'],
 		['name' => 'folder#findFiles', 'url' => '/files', 'verb' => 'POST'],
 		['name' => 'admin#ask', 'url' => '/admin', 'verb' => 'POST'],
+		['name' => 'admin#getFileTypes', 'url' => '/file-types', 'verb' => 'GET'],
+		['name' => 'admin#setFileType', 'url' => '/file-types/{group}', 'verb' => 'PUT'],
 	],
 ];
