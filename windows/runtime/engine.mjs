@@ -489,7 +489,7 @@ const start = async ({ isRepairWanted = false } = {}) => {
         // Nextcloud works without them, so a problem in one of them must not stop it.
         await services.php.occ('app:enable', name).catch((error) => console.error(`${name} was not added: ${error.message}`));
       }
-      for (const [key, value] of [['name', 'Sandook'], ['primary_color', '#12473f'], ['background_color', '#12473f'], ['background', 'backgroundColor']]) {
+      for (const [key, value] of [['name', 'Sandook'], ['primary_color', '#12473f'], ['background_color', '#f4f8f6'], ['background', 'backgroundColor']]) {
         await services.php.occ('theming:config', key, value);
       }
       // Nextcloud only takes a path that starts with a slash, which Windows reads as a place on the drive of the app.

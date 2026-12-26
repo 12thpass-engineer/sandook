@@ -16,10 +16,13 @@ use OCA\Sandook\PackListener;
 use OCA\Sandook\ShareCheckListener;
 use OCA\Sandook\ShareListener;
 use OCA\Sandook\SignOutListener;
+use OCA\Sandook\ThemeListener;
 use OCP\AppFramework\App;
 use OCP\AppFramework\Bootstrap\IBootContext;
 use OCP\AppFramework\Bootstrap\IBootstrap;
 use OCP\AppFramework\Bootstrap\IRegistrationContext;
+use OCP\AppFramework\Http\Events\BeforeLoginTemplateRenderedEvent;
+use OCP\AppFramework\Http\Events\BeforeTemplateRenderedEvent;
 use OCP\Files\Events\BeforeZipCreatedEvent;
 use OCP\Files\Events\Node\BeforeNodeDeletedEvent;
 use OCP\Files\Events\Node\BeforeNodeRenamedEvent;
@@ -41,6 +44,8 @@ class Application extends App implements IBootstrap {
 
 	public function register(IRegistrationContext $context): void {
 		$context->registerNotifierService(Notifier::class);
+		$context->registerEventListener(BeforeTemplateRenderedEvent::class, ThemeListener::class);
+		$context->registerEventListener(BeforeLoginTemplateRenderedEvent::class, ThemeListener::class);
 		$context->registerEventListener(ShareCreatedEvent::class, ShareListener::class);
 		$context->registerEventListener(BeforeUserLoggedOutEvent::class, SignOutListener::class);
 		$context->registerEventListener(BeforeUserCreatedEvent::class, AccountLimitListener::class);

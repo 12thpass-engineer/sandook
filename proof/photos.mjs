@@ -400,7 +400,15 @@ const openBrowser = async () => {
     };
     return { page, problems, go, picture: async (file) => page.screenshot({ path: path.join(screens, `${file}.png`) }), close: () => context.close() };
   };
-  return { signIn, close: () => browser.close() };
+  /** The sign-in page, as someone who has not signed in sees it. */
+  const showSignIn = async (colorScheme) => {
+    const page = await browser.newPage({ viewport: { width: 1360, height: 860 }, colorScheme });
+    await page.goto(`${nextcloud.url}/login`);
+    await page.waitForSelector('input[name=user]');
+    await page.screenshot({ path: path.join(screens, `sign in ${colorScheme}.png`) });
+    await page.close();
+  };
+  return { signIn, showSignIn, close: () => browser.close() };
 };
 
 await step('only photos, videos, documents and music can be uploaded and shared', async () => {
@@ -628,6 +636,27 @@ await step('the photo pages work in a browser', async () => {
     assert.ok(!(await asha.list('/')).includes('delete me.jpg'));
     await page.waitForFunction(() => document.querySelector('.head p').textContent.startsWith('0 '));
     assert.deepEqual(problems.filter((problem) => !/smart/.test(problem)), []);
+  } finally {
+    await browser.close();
+  }
+});
+
+await step('the look is Sandook\'s own, in light and dark', async () => {
+  const browser = await openBrowser();
+  try {
+    const { page, go, picture } = await browser.signIn(people.asha);
+    for (const colorScheme of ['light', 'dark']) {
+      await browser.showSignIn(colorScheme);
+      await page.emulateMedia({ colorScheme });
+      await go('', '.photo');
+      await sleep(1500);
+      await picture(`timeline ${colorScheme}`);
+      await page.goto(`${nextcloud.url}/apps/files/`);
+      await page.waitForSelector('#content-vue .app-content');
+      await sleep(2000);
+      await picture(`files ${colorScheme}`);
+    }
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#content-vue')).backgroundColor), 'rgb(19, 19, 20)', 'the dark canvas is used on Files');
   } finally {
     await browser.close();
   }

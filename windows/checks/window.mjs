@@ -246,7 +246,10 @@ const checkWebsite = async () => {
     await website.goto(`${base}/login`);
     await website.locator('#user').fill('admin');
     await website.locator('#password').fill(password);
-    await takePicture(website, 'website sign in');
+    for (const colorScheme of ['dark', 'light']) {
+      await website.emulateMedia({ colorScheme });
+      await takePicture(website, `website sign in ${colorScheme}`);
+    }
     await website.locator('button[type=submit]').first().click();
     await website.waitForURL(/\/apps\//);
     await website.goto(`${base}/apps/files/`);
@@ -257,10 +260,15 @@ const checkWebsite = async () => {
       assert.equal(await website.getByRole('link', { name, exact: true }).count(), 0, name);
     }
     assert.ok((await website.getByRole('link', { name: 'All files', exact: true }).count()) > 0);
-    await takePicture(website, 'website files');
+    await takePicture(website, 'website files light');
+    await website.emulateMedia({ colorScheme: 'dark' });
+    await takePicture(website, 'website files dark');
+    assert.equal(await website.evaluate(() => getComputedStyle(document.querySelector('#content-vue')).backgroundColor), 'rgb(19, 19, 20)', 'the dark canvas is used on Files');
     await website.goto(`${base}/apps/sandook/`);
     await website.locator('#sandook .empty, #sandook .photo').first().waitFor();
-    await takePicture(website, 'website timeline');
+    await takePicture(website, 'website timeline dark');
+    await website.emulateMedia({ colorScheme: 'light' });
+    await takePicture(website, 'website timeline light');
     for (const name of ['Albums', 'Folders', 'Background tasks']) {
       await website.locator('#sandook nav').getByRole('link', { name, exact: true }).click();
       await sleep(3000);
