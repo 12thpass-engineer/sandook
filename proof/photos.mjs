@@ -280,6 +280,8 @@ await step('300 photos can be added and their folder renamed', async () => {
   const { ms: renamed } = await until('all to move', async () => (await list()).every(({ originalPath }) => originalPath.includes('/A lot/')));
   note(`renaming their folder took ${renamed} ms`);
   assert.deepEqual((await list()).map(({ id }) => id).toSorted(), ids);
+  const { ms: prepared } = await until('all to have thumbnails', async () => (await Promise.all(ids.map((id) => ashaPhotos.canSee(id)))).every(Boolean), 90);
+  note(`all 300 had thumbnails ${(prepared / 1000).toFixed(1)} s later, although their folder was renamed meanwhile`);
 });
 
 const getPlaces = async (photos) => (await photos.json('GET', '/map/markers?withPartners=true')).map(({ id }) => id);
@@ -376,6 +378,7 @@ await step('the photo pages work in a browser', async () => {
 
     await page.click('.photo .pick', { force: true });
     await page.click('text="Add to album"');
+    await page.selectOption('.sandook-dialog select', '');
     await page.fill('.sandook-dialog input', 'From the browser');
     await page.click('.sandook-dialog button.main');
     await page.waitForSelector('.sandook-message');

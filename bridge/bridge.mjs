@@ -12,6 +12,7 @@ const BATCH = 2000;
 const CHECK_EVERY_MS = 5000;
 const FIRST_RETRY_MS = 3000;
 const MOST_TRIES = 12;
+const PREPARE_AGAIN_MS = 5000;
 const PERMISSION_READ = 1;
 const SHARE = { user: 0, group: 1, memberOfGroup: 2 };
 const APPLIES_TO = { everyone: 1, group: 2, user: 3 };
@@ -411,6 +412,7 @@ export class Bridge {
     }
 
     await this.#relocate(moved);
+    await this.#prepareAgain(moved.filter(({ isShown }) => isShown).map(({ id }) => id));
     const jobs = [...imports].map(([libraryId, paths]) => ({ name: 'LibrarySyncFiles', data: { libraryId, paths } }));
     // With no paths this job only puts photos in the right folder.
     const movedLibraries = new Set(moved.filter(({ isShown }) => isShown).map(({ library }) => library.library_id));
@@ -431,6 +433,15 @@ export class Bridge {
     if (files.length === BATCH && done.length > 0) {
       this.#isWanted = true;
     }
+  }
+
+  /** Photos that moved while Immich was preparing them could not be read. They are prepared once more at their new place. */
+  async #prepareAgain(ids) {
+    const { rows } = await this.#immich.query(
+      'SELECT asset.id FROM asset LEFT JOIN asset_job_status AS status ON status."assetId" = asset.id WHERE asset.id = ANY($1::uuid[]) AND (asset.thumbhash IS NULL OR status."metadataExtractedAt" IS NULL)',
+      [ids],
+    );
+    await this.#sidecars.addBulk(rows.map(({ id }) => ({ name: 'SidecarCheck', data: { id, source: 'upload' }, opts: { delay: PREPARE_AGAIN_MS } })));
   }
 
   /** Tells Immich the new place of photos it already knows. */

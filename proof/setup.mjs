@@ -330,7 +330,20 @@ const findPort = (app, name) =>
       .trim(),
   );
 
+/** The separate Immich app fixes some settings at every start. In Sandook the admin changes them on the website. */
+const freeSettings = async (app) => {
+  for (const [name, lines] of [['machine', /^.*IMMICH_CONFIG_JOB_.*\n/gm], ['schedule', /^.*IMMICH_CONFIG_NIGHTLY_TASKS_START_TIME.*\n/gm], ['graphics', /IMMICH_CONFIG_FFMPEG_ACCEL: 'disabled'/g]]) {
+    const file = path.join(app, 'runtime', `${name}.mjs`);
+    const text = await readFile(file, 'utf8');
+    if (!lines.test(text)) {
+      throw new Error(`${name}.mjs is not as expected.`);
+    }
+    await writeFile(file, text.replaceAll(lines, ''));
+  }
+};
+
 export const startImmich = async ({ app, work }) => {
+  await freeSettings(app);
   const mediaLocation = path.join(work, 'Immich');
   const engine = startEngine(app, path.join(work, 'Immich profile'));
   const hardware = {
