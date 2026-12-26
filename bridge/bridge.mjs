@@ -108,9 +108,6 @@ const IMMICH_TRIGGERS = `
 const getChecksum = (path) => createHash('sha1').update(`path:${path}`).digest();
 const withoutEndSlash = (value) => value.replace(/\/+$/, '');
 const joinPath = (folder, name) => (name ? `${folder}/${name}` : folder);
-/** Immich writes a whole drive with a slash behind it, and every other folder without one. */
-const toFolderPath = (folder) => (folder.endsWith(':') ? `${folder}/` : folder);
-
 /** The folder Immich may look through. Anything but a real folder of this PC is refused, as Immich would read all of it. */
 export const getImportPath = (folder) => {
   const isOnDrive = /^[a-z]:(?:\/[^/]+)*$/i.test(folder);
@@ -559,8 +556,9 @@ export class Bridge {
         WHERE asset_face."assetId" = asset.id AND asset.id = ANY($1::uuid[]) AND library.id = ANY($2::uuid[]) AND library."ownerId" <> asset."ownerId"
           AND library.id = (SELECT target.library FROM unnest($1::uuid[], $2::uuid[]) AS target(id, library) WHERE target.id = asset.id)`, [ids, moved.map(({ library }) => library.library_id)]);
       await client.query(
-        `DELETE FROM album_asset USING unnest($1::uuid[], $2::uuid[]) AS target(id, library), library, album_user
-        WHERE album_asset."assetId" = target.id AND library.id = target.library AND album_user."albumId" = album_asset."albumId" AND album_user.role = 'owner' AND album_user."userId" <> library."ownerId"`,
+        // Whoever keeps seeing it through a shared folder keeps it in their album, see #tidyAlbums.
+        `DELETE FROM album_asset USING unnest($1::uuid[], $2::uuid[]) AS target(id, library), library, album_user, asset
+        WHERE album_asset."assetId" = target.id AND library.id = target.library AND asset.id = target.id AND asset."ownerId" <> library."ownerId" AND album_user."albumId" = album_asset."albumId" AND album_user.role = 'owner' AND album_user."userId" <> library."ownerId"`,
         [ids, moved.map(({ library }) => library.library_id)],
       );
       await client.query(
@@ -671,10 +669,10 @@ export class Bridge {
     await this.#shareSingles(singles);
     const { rows: folders } = await this.#immich.query('SELECT id, "libraryId", path FROM folder WHERE "libraryId" = ANY($1::uuid[]) AND "deletedAt" IS NULL AND path = ANY($2::text[])', [
       libraryIds,
-      [...wanted.values()].map(({ path }) => toFolderPath(path)),
+      [...wanted.values()].map(({ path }) => path),
     ]);
     const target = [...wanted.values()].flatMap(({ libraryId, path, ...access }) => {
-      const folder = folders.find((other) => other.libraryId === libraryId && other.path === toFolderPath(path));
+      const folder = folders.find((other) => other.libraryId === libraryId && other.path === path);
       return folder ? [{ folderId: folder.id, ...access }] : []; // without photos there is nothing to share yet
     });
     const client = await this.#immich.connect();

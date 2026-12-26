@@ -37,21 +37,28 @@ const listenOnce = (port, host) =>
     });
   });
 
-const findFreePort = () => listenOnce(0, '127.0.0.1');
+// Windows gives out the ports from 49152 on by itself, to any program that connects to another. A port from there can be
+// taken between choosing it and using it. Nobody gets the ones below without asking for them.
+const FIRST_PORT = 21_000;
+const PORTS = 18_000;
+let nextPort = Math.floor(Math.random() * PORTS);
 
-/** Held until all of them are known, so no two are the same. */
-const findFreePorts = async (count) => {
-  const servers = await Promise.all(
-    Array.from({ length: count }, () => new Promise((resolve, reject) => {
-      const server = createServer();
-      server.once('error', reject);
-      server.listen(0, '127.0.0.1', () => resolve(server));
-    })),
-  );
-  const ports = servers.map((server) => server.address().port);
-  await Promise.all(servers.map((server) => new Promise((resolve) => server.close(resolve))));
-  return ports;
+/** Never gives the same one twice in a row, so programs that start at the same time get different ones. */
+const findFreePort = async () => {
+  for (let attempt = 0; attempt < 500; attempt++) {
+    const port = FIRST_PORT + nextPort;
+    nextPort = (nextPort + 1) % PORTS;
+    const isFree = await listenOnce(port, '127.0.0.1').then(
+      () => true,
+      () => false,
+    );
+    if (isFree) {
+      return port;
+    }
+  }
+  throw new Error('No free network port was found on this PC. Restart it, then try again.');
 };
+
 export const isPortFree = (port) =>
   listenOnce(port).then(
     () => true,
@@ -217,8 +224,7 @@ export class Services {
     signal.throwIfAborted();
 
     this.#setState('starting', 'Starting the cache');
-    const [photos, bridge, chat, recognition] = await findFreePorts(4);
-    this.#ports = { photos, bridge, chat, recognition };
+    this.#ports = { photos: await findFreePort(), bridge: await findFreePort(), chat: await findFreePort(), recognition: await findFreePort() };
     this.#bridgeSecret = randomBytes(24).toString('hex');
     this.#queue = await this.#startQueue(signal, {
       name: 'cache',
@@ -449,6 +455,7 @@ export class Services {
       if (!this.#watched.has(program) || !this.isReady) {
         return;
       }
+      console.error(`Sandook's program "${program.name}" ended by itself with ${program.child.exitCode ?? program.child.signalCode}. Starting everything again.`);
       const now = Date.now();
       this.#crashes = [...this.#crashes.filter((at) => now - at < RESTART_WINDOW_MS), now];
       this.#setState('starting', 'Sandook stopped unexpectedly. Starting it again');
@@ -482,7 +489,8 @@ export class Services {
     const log = await this.#openLog(name);
     child.stdout.pipe(log, { end: false });
     child.stderr.pipe(log, { end: false });
-    return { child, exited };
+    void exited.then(() => log.write(`${new Date().toISOString()} ended with ${child.exitCode ?? child.signalCode}\n`));
+    return { name, child, exited };
   }
 
   // database
@@ -762,6 +770,8 @@ export class Services {
       }
       await sleep(300);
     }
-    throw new Error(`Sandook did not start. The reason is in ${this.#folders.logs}`, { cause: new Error(last.slice(0, 500)) });
+    const ended = [this.#server, this.#workers].filter(({ child }) => child.exitCode !== null).map(({ name, child }) => `${name} ended with ${child.exitCode}`);
+    console.error(`Sandook did not start. ${ended.join(', ') || `It answered: ${last.slice(0, 500)}`}`);
+    throw new Error(`Sandook did not start. The reason is in ${this.#folders.logs}`);
   }
 }
