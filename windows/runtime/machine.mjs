@@ -154,7 +154,7 @@ export const planResources = ({ cpus, memoryMb }) => {
       max_parallel_workers_per_gather: String(Math.min(4, Math.ceil(cpus / 2))),
     },
     photos: {
-      NODE_OPTIONS: `--max-old-space-size=${share(0.25, 1024, 4096)}`,
+      NODE_OPTIONS: `--max-old-space-size=${share(0.2, 1024, 2048)}`,
       UV_THREADPOOL_SIZE: String(Math.max(4, cpus)),
     },
   };

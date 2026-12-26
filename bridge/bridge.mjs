@@ -374,7 +374,8 @@ export class Bridge {
         WHERE asset.id = asset_file."assetId" AND asset."libraryId" = $1 AND starts_with(asset_file.path, $2)`,
         [id, old, `${root}/`],
       );
-      await client.query('UPDATE folder SET path = $3 || substr(path, length($2) + 1) WHERE "libraryId" = $1 AND starts_with(path, $2)', [id, old, `${root}/`]);
+      // A connected folder is itself one of these, without a slash behind it.
+      await client.query('UPDATE folder SET path = $3 || substr(path, length($2) + 1) WHERE "libraryId" = $1 AND (path = $2 OR starts_with(path, $2 || \'/\'))', [id, before, root]);
       for (;;) {
         const { rows } = await client.query('SELECT id, "originalPath" AS path FROM asset WHERE "libraryId" = $1 AND starts_with("originalPath", $2) LIMIT $3', [id, old, BATCH]);
         if (rows.length === 0) {

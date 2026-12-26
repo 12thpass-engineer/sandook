@@ -727,6 +727,21 @@ await step('a connected folder is found again when its drive has another letter'
   assert.equal(hash(Buffer.from(await (await benPhotos.call('GET', `/assets/${photo.id}/original`)).arrayBuffer())), hash(makePicture('mountain')));
 });
 
+await step('a whole drive can be connected', async () => {
+  const drive = path.join(work, 'Whole drive');
+  await mkdir(path.join(drive, 'Summer'), { recursive: true });
+  await writeFile(path.join(drive, 'top.jpg'), makePicture('top'));
+  await writeFile(path.join(drive, 'Summer', 'lake.jpg'), makePicture('lake'));
+  execFileSync('subst', ['W:', drive]);
+  await nextcloud.engine.call('addFolder', { path: 'W:\\', readOnly: true, isForEveryone: true });
+  await until('it to appear', async () => (await ben.list('/')).includes('Drive W'));
+  await benPhotos.setTimeline(await ben.getId('/Drive W'), true);
+  await ready(benPhotos, 'lake.jpg');
+  const { result: photo } = await ready(benPhotos, 'top.jpg');
+  assert.ok((await benPhotos.getTimeline()).includes(photo.id));
+  assert.ok((await benPhotos.json('GET', '/folders')).some(({ name }) => name === 'Summer'));
+});
+
 await step('everything is still there after a restart', async () => {
   await nextcloud.me.ocs('PUT', '/cloud/users/asha/enable');
   const before = beach.id;
