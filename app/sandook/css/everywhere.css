@@ -1,0 +1,247 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Sandook's own look, on every page: flat bar, white panel, pills. Dark is neutral grey.
+ *
+ * Nextcloud loads its theme sheets after this one and sets its colours on :root and [data-theme-*], so everything here
+ * is set on the body with a stronger selector. Whoever chose a high contrast theme, or has Windows ask for more
+ * contrast, keeps Nextcloud's. Visitors who are not signed in have no data-theme on the body and follow the system. */
+
+@media not all and (prefers-contrast: more) {
+	html body:not([data-theme-light-highcontrast], [data-theme-dark-highcontrast]) {
+		--sandook-canvas: #f4f8f6;
+		--sandook-panel: #ffffff;
+		--sandook-panel-rgb: 255, 255, 255;
+		--sandook-raised: #ffffff;
+		--sandook-raised-rgb: 255, 255, 255;
+		--sandook-hover: #e9f0ed;
+		--sandook-strong: #e2eae6;
+		--sandook-stronger: #d3ddd8;
+		--sandook-text: #1f1f1f;
+		--sandook-soft: #444746;
+		--sandook-border: #dfe5e2;
+		--sandook-edge: #6f7975;
+		--sandook-pill: #cfe5dc;
+		--sandook-pill-text: #12473f;
+		--sandook-pill-hover: #c0ddd1;
+		--sandook-primary: #12473f;
+		--sandook-primary-hover: #0c342e;
+		--sandook-on-primary: #ffffff;
+		--sandook-accent: #f5b02e;
+		--sandook-accent-hover: #ffc14d;
+		--sandook-on-accent: #16302b;
+		--background-image-invert-if-bright: invert(100%);
+	}
+
+	html body[data-theme-dark]:not([data-theme-dark-highcontrast]) {
+		--sandook-canvas: #131314;
+		--sandook-panel: #1e1f20;
+		--sandook-panel-rgb: 30, 31, 32;
+		--sandook-raised: #282a2c;
+		--sandook-raised-rgb: 40, 42, 44;
+		--sandook-hover: #333537;
+		--sandook-strong: #333537;
+		--sandook-stronger: #3c3f41;
+		--sandook-text: #e3e3e3;
+		--sandook-soft: #c4c7c5;
+		--sandook-border: #444746;
+		--sandook-edge: #8e918f;
+		--sandook-pill: #1f4d43;
+		--sandook-pill-text: #bfe8da;
+		--sandook-pill-hover: #265c50;
+		--sandook-primary: #8fd3bf;
+		--sandook-primary-hover: #a9decd;
+		--sandook-on-primary: #06211b;
+		--sandook-accent: #ffc857;
+		--sandook-accent-hover: #ffd47a;
+		--background-image-invert-if-bright: no;
+		color-scheme: dark;
+	}
+
+	/* The same as above, for people who follow the system. */
+	@media (prefers-color-scheme: dark) {
+		html body:not([data-theme-light], [data-theme-light-highcontrast], [data-theme-dark-highcontrast]) {
+			--sandook-canvas: #131314;
+			--sandook-panel: #1e1f20;
+			--sandook-panel-rgb: 30, 31, 32;
+			--sandook-raised: #282a2c;
+			--sandook-raised-rgb: 40, 42, 44;
+			--sandook-hover: #333537;
+			--sandook-strong: #333537;
+			--sandook-stronger: #3c3f41;
+			--sandook-text: #e3e3e3;
+			--sandook-soft: #c4c7c5;
+			--sandook-border: #444746;
+			--sandook-edge: #8e918f;
+			--sandook-pill: #1f4d43;
+			--sandook-pill-text: #bfe8da;
+			--sandook-pill-hover: #265c50;
+			--sandook-primary: #8fd3bf;
+			--sandook-primary-hover: #a9decd;
+			--sandook-on-primary: #06211b;
+			--sandook-accent: #ffc857;
+			--sandook-accent-hover: #ffd47a;
+			--background-image-invert-if-bright: no;
+			color-scheme: dark;
+		}
+	}
+
+	/* Nextcloud's own names for these colours. */
+	html body:not([data-theme-light-highcontrast], [data-theme-dark-highcontrast]) {
+		--color-main-background: var(--sandook-panel);
+		--color-main-background-rgb: var(--sandook-panel-rgb);
+		--color-main-background-translucent: rgba(var(--sandook-panel-rgb), 0.97);
+		--color-main-background-blur: var(--sandook-panel);
+		--filter-background-blur: none;
+		--gradient-main-background: var(--sandook-panel) 0%, rgba(var(--sandook-panel-rgb), 0.97) 85%, transparent 100%;
+		--color-background-hover: var(--sandook-hover);
+		--color-background-dark: var(--sandook-strong);
+		--color-background-darker: var(--sandook-stronger);
+		--color-placeholder-light: var(--sandook-strong);
+		--color-placeholder-dark: var(--sandook-stronger);
+		--color-main-text: var(--sandook-text);
+		--color-text-light: var(--sandook-text);
+		--color-text-lighter: var(--sandook-soft);
+		--color-text-maxcontrast: var(--sandook-soft);
+		--color-text-maxcontrast-default: var(--sandook-soft);
+		--color-text-maxcontrast-background-blur: var(--sandook-soft);
+		--color-border: var(--sandook-border);
+		--color-border-dark: var(--sandook-border);
+		--color-border-maxcontrast: var(--sandook-edge);
+		--color-scrollbar: var(--sandook-edge) transparent;
+		--color-primary: var(--sandook-primary);
+		--color-primary-text: var(--sandook-on-primary);
+		--color-primary-hover: var(--sandook-primary-hover);
+		--color-primary-element: var(--sandook-primary);
+		--color-primary-element-hover: var(--sandook-primary-hover);
+		--color-primary-element-text: var(--sandook-on-primary);
+		--color-primary-element-text-dark: var(--sandook-on-primary);
+		--color-primary-light: var(--sandook-pill);
+		--color-primary-light-hover: var(--sandook-pill-hover);
+		--color-primary-light-text: var(--sandook-pill-text);
+		--color-primary-element-light: var(--sandook-pill);
+		--color-primary-element-light-hover: var(--sandook-pill-hover);
+		--color-primary-element-light-text: var(--sandook-pill-text);
+		--color-background-selection: color-mix(in srgb, var(--sandook-primary) 30%, transparent);
+		--gradient-primary-background: linear-gradient(var(--sandook-primary), var(--sandook-primary));
+		--color-background-plain: var(--sandook-canvas);
+		--color-background-plain-text: var(--sandook-text);
+		--header-menu-icon-mask: linear-gradient(var(--sandook-text), var(--sandook-text)) alpha;
+		--image-background: none;
+		--body-container-radius: 16px;
+		background-color: var(--sandook-canvas);
+		background-image: none;
+		color-scheme: light;
+	}
+
+	html body[data-theme-dark]:not([data-theme-dark-highcontrast]) {
+		color-scheme: dark;
+	}
+
+	@media (prefers-color-scheme: dark) {
+		html body:not([data-theme-light], [data-theme-light-highcontrast], [data-theme-dark-highcontrast]) {
+			color-scheme: dark;
+		}
+	}
+
+	html:has(> body:not([data-theme-light-highcontrast], [data-theme-dark-highcontrast])) {
+		background-color: #f4f8f6;
+	}
+
+	html:has(> body[data-theme-dark]) {
+		background-color: #131314;
+	}
+
+	@media (prefers-color-scheme: dark) {
+		html:has(> body:not([data-theme-light], [data-theme-light-highcontrast], [data-theme-dark-highcontrast])) {
+			background-color: #131314;
+		}
+	}
+
+	/* The bar and the menu lie on the canvas, the content is one rounded panel on it. */
+	html body #content-vue.content {
+		background-color: var(--color-background-plain);
+	}
+
+	html body #content-vue .app-content {
+		border: 0;
+		border-radius: var(--body-container-radius);
+		background-color: var(--color-main-background);
+	}
+
+	/* Menus and questions are a step above the panel. */
+	html body .v-popper__popper .v-popper__inner,
+	html body #header .header-menu__content,
+	html body .modal-container,
+	html body .unified-search-input__field {
+		--color-main-background: var(--sandook-raised, #fff);
+		--color-main-background-rgb: var(--sandook-raised-rgb, 255, 255, 255);
+		background-color: var(--sandook-raised);
+	}
+
+	/* One wide pill to search. */
+	html body .unified-search-input__field {
+		--resting-background: var(--sandook-raised);
+		--resting-background-hover: var(--sandook-hover);
+		height: 36px;
+		border: 1px solid var(--color-border);
+		border-radius: 999px;
+		box-shadow: none;
+	}
+
+	html body .unified-search-input__field:hover:not(.unified-search-input__field--active) {
+		background-color: var(--sandook-hover);
+	}
+
+	/* Entries of the menu on the left are pills. */
+	html body .app-navigation {
+		--default-clickable-area: 40px;
+		--border-radius-element: 999px;
+	}
+
+	html body .app-navigation input[type='search'],
+	html body .app-navigation .input-field__input {
+		border-radius: 999px;
+	}
+
+	html body .app-navigation .app-navigation-entry {
+		border-radius: 999px;
+	}
+
+	html body .app-navigation .app-navigation-entry::before {
+		display: none;
+	}
+
+	html body .app-navigation .app-navigation-entry.active,
+	html body .app-navigation .app-navigation-entry.active:hover {
+		background-color: var(--color-primary-element-light) !important;
+	}
+
+	html body .app-navigation .app-navigation-entry.active :is(.app-navigation-entry-link, .app-navigation-entry-button, .app-navigation-entry-icon) {
+		color: var(--color-primary-element-light-text) !important;
+		font-weight: 600;
+	}
+
+	html body .app-navigation .app-navigation-entry:not(.active):hover {
+		background-color: var(--color-background-hover);
+	}
+
+	/* "New" in Files is the one yellow button. */
+	html body .files-list__header-upload-button button.button-vue {
+		min-height: 44px;
+		padding-inline: 16px 24px;
+		border-radius: 999px;
+		background-color: var(--sandook-accent);
+		color: var(--sandook-on-accent);
+	}
+
+	html body .files-list__header-upload-button button.button-vue:hover:not(:disabled) {
+		background-color: var(--sandook-accent-hover);
+	}
+
+	/* Signing in and public links. */
+	html body :is(.guest-box, .body-login-container) {
+		border: 1px solid var(--color-border);
+		border-radius: 16px;
+		background-color: var(--color-main-background);
+		box-shadow: none;
+	}
+}
